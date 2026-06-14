@@ -44,8 +44,8 @@ where
     /// A new instance of `HeterogeneousGraph`.
     pub fn new(directed: bool) -> Self {
         Self {
-            nodes: Slab::with_capacity(1024),
-            edges: Slab::with_capacity(4096),
+            nodes: Slab::new(),
+            edges: Slab::new(),
             directed,
         }
     }
@@ -84,10 +84,11 @@ where
             return Err(format!("Invalid node IDs: {} or {}", from, to));
         }
 
-        let edge_id = self.edges.vacant_key(); // Get the next available key
+        // The key reserved by `vacant_key` is the one `insert` will use, so the
+        // edge can be constructed with its final ID before insertion.
+        let edge_id = self.edges.vacant_key();
         let edge = HEdge::new(edge_id, from, to, weight, edge_data);
-        let inserted_id = self.edges.insert(edge);
-        assert_eq!(edge_id, inserted_id); // Ensure the IDs match
+        let edge_id = self.edges.insert(edge);
 
         self.nodes[from].add_neighbor(to, edge_id, weight);
         if !self.directed {

@@ -207,8 +207,8 @@ mod tests {
         let u32_edge: HEdge<f64, u32> = HEdge::new(1, 0, 1, 2.5, 42);
         assert_eq!(u32_edge.data.as_string(), "42");
 
-        let f64_edge: HEdge<i64, f64> = HEdge::new(2, 2, 3, 10, 3.14);
-        assert_eq!(f64_edge.data.as_string(), "3.14");
+        let f64_edge: HEdge<i64, f64> = HEdge::new(2, 2, 3, 10, 3.5);
+        assert_eq!(f64_edge.data.as_string(), "3.5");
     }
 
     /// Tests edge creation with a custom edge type.

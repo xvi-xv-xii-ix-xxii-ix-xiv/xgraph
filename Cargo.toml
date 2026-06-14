@@ -1,6 +1,6 @@
 [package]
 name = "xgraph"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2021"
 authors = ["<xvi-xv-xii-ix-xxii-ix-xiv <xvi.xv.xii.ix.xxii.ix.xiv@gmail.com>"]
 description = "A comprehensive Rust library providing efficient graph algorithms for solving real-world problems in social network analysis, transportation optimization, recommendation systems, and more"
@@ -18,7 +18,6 @@ name = "xgraph"
 path = "src/lib.rs"
 
 [dependencies]
-rayon = { version = "1.10", optional = true }
 float-cmp = "0.10"
 rand = "0.9"
 slab = "0.4.9"
