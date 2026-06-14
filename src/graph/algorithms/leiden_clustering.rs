@@ -176,13 +176,23 @@ where
         &self,
         config: CommunityConfig,
     ) -> Result<HashMap<usize, Vec<usize>>, CommunityDetectionError> {
+        // The algorithm works on contiguous indices `0..n`, while node IDs come from a
+        // slab and may be sparse after removals. Map IDs to indices on the way in and
+        // back to IDs on the way out so neighbour references stay consistent.
+        let index_to_id: Vec<usize> = self.nodes.iter().map(|(id, _)| id).collect();
+        let id_to_index: HashMap<usize, usize> = index_to_id
+            .iter()
+            .enumerate()
+            .map(|(index, &id)| (id, index))
+            .collect();
+
         let adjacency_list: Vec<Vec<(usize, f64)>> = self
             .nodes
             .iter()
             .map(|(node, _)| {
                 self.get_neighbors(node)
                     .into_iter()
-                    .map(|(n, w)| (n, w.into()))
+                    .filter_map(|(n, w)| id_to_index.get(&n).map(|&index| (index, w.into())))
                     .collect()
             })
             .collect();
@@ -207,7 +217,20 @@ where
 
         state.merge_small_communities(2)?;
         state.resolve_hierarchy()?;
-        Ok(state.get_communities())
+
+        // Translate community members from internal indices back to node IDs.
+        let communities = state
+            .get_communities()
+            .into_iter()
+            .map(|(community, members)| {
+                let members = members
+                    .into_iter()
+                    .filter_map(|index| index_to_id.get(index).copied())
+                    .collect();
+                (community, members)
+            })
+            .collect();
+        Ok(communities)
     }
 }
 
@@ -485,8 +508,9 @@ impl LeidenState {
             for &node in nodes {
                 if node < self.adjacency_list.len() {
                     for (neighbor, weight) in &self.adjacency_list[node] {
-                        let target_comm = *index_mapping.get(neighbor).unwrap();
-                        *aggregated_edges.entry(target_comm).or_insert(0.0) += weight;
+                        if let Some(&target_comm) = index_mapping.get(neighbor) {
+                            *aggregated_edges.entry(target_comm).or_insert(0.0) += weight;
+                        }
                     }
                 }
             }
@@ -860,7 +884,13 @@ mod tests {
     #[test]
     fn test_community_detection_basic() {
         let graph = create_test_graph();
-        let communities = graph.detect_communities(1.0).unwrap();
+        let config = CommunityConfig {
+            gamma: 1.0,
+            deterministic: true,
+            seed: Some(42),
+            ..CommunityConfig::default()
+        };
+        let communities = graph.detect_communities_with_config(config).unwrap();
         assert_eq!(communities.len(), 2);
         let mut found_clique = false;
         let mut found_isolated = false;
@@ -913,13 +943,7 @@ mod tests {
         let adjacency_list: Vec<Vec<(usize, f64)>> = graph
             .nodes
             .iter()
-            .map(|(node, _)| {
-                graph
-                    .get_neighbors(node)
-                    .into_iter()
-                    .map(|(n, w)| (n, w.into()))
-                    .collect()
-            })
+            .map(|(node, _)| graph.get_neighbors(node).into_iter().collect())
             .collect();
         let state = LeidenState::initialize(&adjacency_list, CommunityConfig::default()).unwrap();
         let modularity = state.calculate_modularity().unwrap();
@@ -943,7 +967,13 @@ mod tests {
             .add_edge(node2, node0, 1.0, "e20".to_string())
             .unwrap();
 
-        let communities = graph.detect_communities(1.0).unwrap();
+        let config = CommunityConfig {
+            gamma: 1.0,
+            deterministic: true,
+            seed: Some(42),
+            ..CommunityConfig::default()
+        };
+        let communities = graph.detect_communities_with_config(config).unwrap();
         assert_eq!(communities.len(), 1);
         let nodes = communities.values().next().unwrap();
         assert_eq!(nodes.len(), 3);

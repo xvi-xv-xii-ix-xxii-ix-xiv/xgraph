@@ -30,7 +30,6 @@
 //! ```
 
 use crate::graph::graph::Graph;
-use crate::graph::node::Node;
 use std::collections::{HashSet, VecDeque};
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -176,6 +175,14 @@ where
         let mut visited = HashSet::new();
         let mut components = Vec::new();
 
+        // For directed graphs the traversal must also follow edges backwards. Building the
+        // predecessor map once keeps this O(V + E) instead of rescanning every edge per node.
+        let predecessors = if self.directed {
+            self.predecessors()
+        } else {
+            std::collections::HashMap::new()
+        };
+
         for node in self.nodes.iter().map(|(id, _)| id) {
             if !visited.contains(&node) {
                 let mut component = Vec::new();
@@ -196,8 +203,8 @@ where
                         .map(|(n, _)| *n)
                         .collect::<Vec<_>>();
 
-                    if self.is_directed().unwrap_or(false) {
-                        neighbors.extend(self.get_predecessors(current));
+                    if let Some(preds) = predecessors.get(&current) {
+                        neighbors.extend(preds.iter().copied());
                     }
 
                     for neighbor in neighbors {
@@ -226,14 +233,16 @@ where
             }
         }
 
-        let transposed = self.transpose()?;
+        // Second phase traverses edges in reverse. Using a predecessor map avoids
+        // materializing a transposed graph (which would also renumber sparse node IDs).
+        let predecessors = self.predecessors();
         let mut visited = HashSet::new();
         let mut components = Vec::new();
 
         for &node in order.iter().rev() {
             if !visited.contains(&node) {
                 let mut component = Vec::new();
-                transposed.dfs_collect(node, &mut visited, &mut component)?;
+                self.dfs_collect_reverse(node, &predecessors, &mut visited, &mut component);
                 component.sort();
                 components.push(component);
             }
@@ -322,55 +331,51 @@ where
             return Ok(false);
         }
 
-        let transposed = self.transpose()?;
+        let predecessors = self.predecessors();
         let mut backward_visited = HashSet::new();
-        transposed.dfs_collect(start, &mut backward_visited, &mut vec![])?;
+        self.dfs_collect_reverse(start, &predecessors, &mut backward_visited, &mut vec![]);
 
         Ok(backward_visited.len() == self.nodes.len())
     }
 
-    /// Retrieves the predecessors of a node (used for directed graphs).
-    fn get_predecessors(&self, node: usize) -> Vec<usize> {
-        self.edges
-            .iter()
-            .filter(|(_, e)| e.to == node)
-            .map(|(_, e)| e.from)
-            .collect()
+    /// Builds a map from each node to the nodes that have an edge pointing to it.
+    ///
+    /// The map includes an empty entry for every node so that isolated nodes are represented.
+    fn predecessors(&self) -> std::collections::HashMap<usize, Vec<usize>> {
+        let mut predecessors: std::collections::HashMap<usize, Vec<usize>> =
+            std::collections::HashMap::new();
+        for (id, _) in self.nodes.iter() {
+            predecessors.entry(id).or_default();
+        }
+        for (_, edge) in self.edges.iter() {
+            predecessors.entry(edge.to).or_default().push(edge.from);
+        }
+        predecessors
     }
 
-    /// Transposes the graph by reversing all edge directions.
-    fn transpose(&self) -> Result<Self, ConnectivityError> {
-        let mut transposed = Graph::new(true);
-        let mut nodes: Vec<_> = self.nodes.iter().map(|(id, _)| id).collect();
-        nodes.sort();
-
-        for &id in &nodes {
-            let node = self
-                .nodes
-                .get(id)
-                .ok_or(ConnectivityError::InvalidNode(id))?;
-            transposed.nodes.insert(Node {
-                data: node.data.clone(),
-                neighbors: Vec::new(),
-                attributes: node.attributes.clone(),
-            });
-        }
-
-        for (_, edge) in self.edges.iter() {
-            transposed
-                .add_edge(edge.to, edge.from, edge.weight, edge.data.clone())
-                .map_err(|e| ConnectivityError::TransposeError(e.to_string()))?;
-
-            if let Some(attrs) = self.get_all_edge_attributes(edge.from, edge.to) {
-                for (k, v) in attrs {
-                    transposed
-                        .set_edge_attribute(edge.to, edge.from, k.clone(), v.clone())
-                        .map_err(|e| ConnectivityError::TransposeError(e.to_string()))?;
+    /// Performs DFS over reversed edges (using a precomputed predecessor map) to collect a
+    /// strongly connected component without building a transposed graph.
+    fn dfs_collect_reverse(
+        &self,
+        node: usize,
+        predecessors: &std::collections::HashMap<usize, Vec<usize>>,
+        visited: &mut HashSet<usize>,
+        component: &mut Vec<usize>,
+    ) {
+        let mut stack = vec![node];
+        while let Some(current) = stack.pop() {
+            if !visited.insert(current) {
+                continue;
+            }
+            component.push(current);
+            if let Some(preds) = predecessors.get(&current) {
+                for &pred in preds {
+                    if !visited.contains(&pred) {
+                        stack.push(pred);
+                    }
                 }
             }
         }
-
-        Ok(transposed)
     }
 }
 
@@ -408,13 +413,22 @@ mod tests {
     }
 
     #[test]
-    fn test_transpose() {
+    fn test_scc_with_sparse_ids() {
         let mut graph = Graph::<u32, (), ()>::new(true);
         let n0 = graph.add_node(());
         let n1 = graph.add_node(());
-        graph.add_edge(n0, n1, 1, ()).unwrap();
+        let n2 = graph.add_node(());
+        let n3 = graph.add_node(());
+        // Remove a node so the surviving IDs are non-contiguous.
+        graph.remove_node(n1).unwrap();
 
-        let transposed = graph.transpose().unwrap();
-        assert_eq!(transposed.get_neighbors(n1), vec![(n0, 1)]);
+        graph.add_edge(n0, n2, 1, ()).unwrap();
+        graph.add_edge(n2, n3, 1, ()).unwrap();
+        graph.add_edge(n3, n0, 1, ()).unwrap();
+
+        let scc = graph.find_strongly_connected_components().unwrap();
+        assert_eq!(scc.len(), 1);
+        assert_eq!(scc[0], vec![n0, n2, n3]);
+        assert!(graph.is_strongly_connected().unwrap());
     }
 }

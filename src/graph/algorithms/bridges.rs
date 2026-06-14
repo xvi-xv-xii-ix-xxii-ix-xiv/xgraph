@@ -162,9 +162,11 @@ where
     fn find_bridges(&self) -> Result<Vec<(usize, usize)>, BridgeError> {
         let mut context = BridgeContext::new();
 
-        // Iterate over all nodes to handle disconnected components
-        for node in 0..self.nodes.len() {
-            if !context.visited.contains(&node) && self.nodes.contains(node) {
+        // Iterate over all nodes to handle disconnected components. Node IDs come from a
+        // slab and may be sparse, so iterate the actual IDs rather than a `0..len` range.
+        let node_ids: Vec<usize> = self.nodes.iter().map(|(id, _)| id).collect();
+        for node in node_ids {
+            if !context.visited.contains(&node) {
                 self.bridge_dfs(node, &mut context)?;
             }
         }
@@ -284,5 +286,20 @@ mod tests {
         graph.add_node("A".to_string());
         let bridges = graph.find_bridges().unwrap();
         assert!(bridges.is_empty());
+    }
+
+    #[test]
+    fn test_find_bridges_with_sparse_ids() {
+        // Build five nodes, then remove the first three so the only remaining component
+        // lives entirely at IDs that exceed the node count.
+        let mut graph = Graph::<f64, (), ()>::new(false);
+        let ids: Vec<_> = (0..5).map(|_| graph.add_node(())).collect();
+        graph.add_edge(ids[3], ids[4], 1.0, ()).unwrap();
+        graph.remove_node(ids[0]).unwrap();
+        graph.remove_node(ids[1]).unwrap();
+        graph.remove_node(ids[2]).unwrap();
+
+        let bridges = graph.find_bridges().unwrap();
+        assert_eq!(bridges, vec![(ids[3], ids[4])]);
     }
 }

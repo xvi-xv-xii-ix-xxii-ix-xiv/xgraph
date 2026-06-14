@@ -1,6 +1,6 @@
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
-use xgraph::hgraph::algorithms::shortest_path::ShortestPath;
-use xgraph::hgraph::prelude::*;
+use xgraph::graph::algorithms::shortest_path::ShortestPath;
+use xgraph::graph::graph::Graph;
 
 fn benchmark_dijkstra(c: &mut Criterion) {
     // Создание графа с 1000 узлами и рёбрами
@@ -14,7 +14,7 @@ fn benchmark_dijkstra(c: &mut Criterion) {
 
     c.bench_function("dijkstra 1000 nodes", |b| {
         b.iter(|| {
-            black_box(graph.dijkstra(0)); // Используем black_box для предотвращения оптимизаций
+            let _ = black_box(graph.dijkstra(0)); // Используем black_box для предотвращения оптимизаций
         });
     });
 
@@ -29,7 +29,7 @@ fn benchmark_dijkstra(c: &mut Criterion) {
 
     c.bench_function("dijkstra 10,000 nodes", |b| {
         b.iter(|| {
-            black_box(graph_large.dijkstra(0)); // Используем black_box
+            let _ = black_box(graph_large.dijkstra(0)); // Используем black_box
         });
     });
 }

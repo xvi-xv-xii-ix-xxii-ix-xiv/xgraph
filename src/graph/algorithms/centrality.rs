@@ -133,46 +133,57 @@ where
             return Ok(nodes.into_iter().map(|n| (n, 0.0)).collect());
         }
 
-        for &s in &nodes {
-            let mut stack = Vec::new();
-            let mut pred: Vec<Vec<usize>> = vec![Vec::new(); self.nodes.len()];
-            let mut sigma = vec![0.0; self.nodes.len()];
-            let mut dist: Vec<Option<i32>> = vec![None; self.nodes.len()];
+        // Node IDs may be sparse, so the per-source bookkeeping arrays are indexed by a
+        // contiguous position rather than by the (possibly large) node ID.
+        let index_of: HashMap<usize, usize> = nodes
+            .iter()
+            .enumerate()
+            .map(|(index, &id)| (id, index))
+            .collect();
 
-            sigma[s] = 1.0;
-            dist[s] = Some(0);
+        for &s in &nodes {
+            let s_idx = index_of[&s];
+            let mut stack = Vec::new();
+            let mut pred: Vec<Vec<usize>> = vec![Vec::new(); num_nodes];
+            let mut sigma = vec![0.0; num_nodes];
+            let mut dist: Vec<Option<i32>> = vec![None; num_nodes];
+
+            sigma[s_idx] = 1.0;
+            dist[s_idx] = Some(0);
 
             let mut queue = VecDeque::new();
             queue.push_back(s);
 
             while let Some(v) = queue.pop_front() {
+                let v_idx = index_of[&v];
                 stack.push(v);
                 let neighbors = self.nodes.get(v).ok_or(CentralityError::InvalidNode(v))?;
                 for &(w, _) in &neighbors.neighbors {
-                    if dist[w].is_none() {
-                        // Fixed: Wrap the result in Some() and specify i32 type
-                        dist[w] = Some(
-                            dist[v]
+                    let w_idx = *index_of.get(&w).ok_or(CentralityError::InvalidNode(w))?;
+                    if dist[w_idx].is_none() {
+                        dist[w_idx] = Some(
+                            dist[v_idx]
                                 .unwrap()
                                 .checked_add(1_i32)
                                 .ok_or(CentralityError::DistanceOverflow)?,
                         );
                         queue.push_back(w);
                     }
-                    if dist[w] == Some(dist[v].unwrap() + 1) {
-                        sigma[w] += sigma[v];
-                        pred[w].push(v);
+                    if dist[w_idx] == Some(dist[v_idx].unwrap() + 1) {
+                        sigma[w_idx] += sigma[v_idx];
+                        pred[w_idx].push(v_idx);
                     }
                 }
             }
 
-            let mut delta = vec![0.0; self.nodes.len()];
+            let mut delta = vec![0.0; num_nodes];
             while let Some(w) = stack.pop() {
-                for &v in &pred[w] {
-                    delta[v] += (sigma[v] / sigma[w]) * (1.0 + delta[w]);
+                let w_idx = index_of[&w];
+                for &v_idx in &pred[w_idx] {
+                    delta[v_idx] += (sigma[v_idx] / sigma[w_idx]) * (1.0 + delta[w_idx]);
                 }
                 if w != s {
-                    *betweenness.entry(w).or_insert(0.0) += delta[w];
+                    *betweenness.entry(w).or_insert(0.0) += delta[w_idx];
                 }
             }
         }
@@ -280,5 +291,21 @@ mod tests {
         assert!(graph.degree_centrality().unwrap().is_empty());
         assert!(graph.betweenness_centrality().unwrap().is_empty());
         assert!(graph.closeness_centrality().unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_betweenness_with_sparse_ids() {
+        // After removing a node the highest ID exceeds the node count, which previously
+        // caused an out-of-bounds panic in the per-source bookkeeping arrays.
+        let mut graph = Graph::<u32, (), ()>::new(false);
+        let ids: Vec<_> = (0..4).map(|_| graph.add_node(())).collect();
+        graph.add_edge(ids[1], ids[2], 1, ()).unwrap();
+        graph.add_edge(ids[2], ids[3], 1, ()).unwrap();
+        graph.remove_node(ids[0]).unwrap();
+
+        let betweenness = graph.betweenness_centrality().unwrap();
+        // The middle node of the path is the only one lying on a shortest path.
+        assert!(betweenness.get(&ids[2]).copied().unwrap_or(0.0) > 0.0);
+        assert_eq!(betweenness.get(&ids[1]).copied().unwrap_or(0.0), 0.0);
     }
 }

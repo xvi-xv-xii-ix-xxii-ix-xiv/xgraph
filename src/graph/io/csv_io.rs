@@ -33,6 +33,7 @@
 //! ```
 
 use crate::graph::graph::Graph;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::hash::Hash;
 use std::io::{self, BufRead, BufReader, Write};
@@ -54,11 +55,13 @@ pub trait CsvIO<W, N, E> {
     /// Saves the graph to CSV files.
     ///
     /// Writes the graph's nodes and edges to two separate CSV files:
-    /// - `nodes_file`: Contains node IDs and their attributes as columns.
-    /// - `edges_file`: Contains edge details (`from`, `to`, `weight`) and their attributes as columns.
+    /// - `nodes_file`: Contains `node_id`, `data`, and one column per attribute key.
+    /// - `edges_file`: Contains `from`, `to`, `weight`, `data`, and one column per attribute key.
     ///
     /// Attributes are dynamically determined from the graph and written as additional columns.
-    /// Missing attributes for a node or edge are represented as empty strings.
+    /// Missing attributes for a node or edge are represented as empty strings. Fields containing
+    /// commas, quotes, or line breaks are quoted following the usual CSV conventions, so the
+    /// output round-trips through [`load_from_csv`](CsvIO::load_from_csv).
     ///
     /// # Arguments
     /// - `nodes_file`: The path to the file where nodes will be saved.
@@ -89,11 +92,14 @@ pub trait CsvIO<W, N, E> {
     /// Loads a graph from CSV files.
     ///
     /// Reads a graph from two CSV files:
-    /// - `nodes_file`: Contains node IDs and attributes.
-    /// - `edges_file`: Contains edge details (`from`, `to`, `weight`) and attributes.
+    /// - `nodes_file`: Contains `node_id`, `data`, and attribute columns.
+    /// - `edges_file`: Contains `from`, `to`, `weight`, `data`, and attribute columns.
     ///
-    /// Node and edge data are parsed from the CSV using `FromStr`. If parsing fails, default values
-    /// or temporary data may be used. Attributes are loaded dynamically based on CSV headers.
+    /// Node and edge data are parsed from the CSV using `FromStr`. The node IDs stored in the file
+    /// are remapped to fresh IDs on load, and edge endpoints are translated through that mapping, so
+    /// graphs with non-contiguous IDs (for example after node removals) are restored correctly.
+    /// Attributes are loaded dynamically based on CSV headers. Malformed lines produce an error
+    /// rather than a panic.
     ///
     /// # Arguments
     /// - `nodes_file`: The path to the file containing nodes.
@@ -124,6 +130,52 @@ pub trait CsvIO<W, N, E> {
         <E as std::str::FromStr>::Err: std::fmt::Debug;
 }
 
+/// Quotes a CSV field if it contains a delimiter, quote, or line break.
+///
+/// Quotes inside the value are doubled, matching the convention used by spreadsheet
+/// tools, so the field can be recovered exactly by [`split_csv_line`].
+fn escape_csv_field(value: &str) -> String {
+    if value.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_string()
+    }
+}
+
+/// Splits a single CSV line into its fields, honoring quoted sections.
+///
+/// A comma inside a quoted field is treated as data rather than a separator, and a
+/// doubled quote inside a quoted field is collapsed to a single quote.
+fn split_csv_line(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    let mut chars = line.chars().peekable();
+
+    while let Some(c) = chars.next() {
+        if in_quotes {
+            if c == '"' {
+                if chars.peek() == Some(&'"') {
+                    current.push('"');
+                    chars.next();
+                } else {
+                    in_quotes = false;
+                }
+            } else {
+                current.push(c);
+            }
+        } else {
+            match c {
+                '"' => in_quotes = true,
+                ',' => fields.push(std::mem::take(&mut current)),
+                _ => current.push(c),
+            }
+        }
+    }
+    fields.push(current);
+    fields
+}
+
 impl<W, N, E> CsvIO<W, N, E> for Graph<W, N, E>
 where
     W: Copy + PartialEq,
@@ -136,63 +188,66 @@ where
         N: std::fmt::Display,
         E: std::fmt::Display,
     {
-        // Save nodes: create the nodes CSV file
+        // Save nodes. The attribute keys form the trailing columns, sorted for a stable layout.
         let mut nodes_writer = File::create(nodes_file)?;
         let mut node_attrs: Vec<String> = self
             .nodes
             .iter()
             .flat_map(|(_, node)| node.attributes.keys())
-            .collect::<std::collections::HashSet<_>>()
+            .collect::<HashSet<_>>()
             .into_iter()
             .cloned()
             .collect();
-        node_attrs.sort(); // Sort for consistent column order
-        writeln!(nodes_writer, "node_id,{}", node_attrs.join(","))?;
+        node_attrs.sort();
 
-        // Write each node's ID and attributes
+        let mut header = vec!["node_id".to_string(), "data".to_string()];
+        header.extend(node_attrs.iter().map(|k| escape_csv_field(k)));
+        writeln!(nodes_writer, "{}", header.join(","))?;
+
         for (id, node) in self.nodes.iter() {
-            let attrs: Vec<String> = node_attrs
-                .iter()
-                .map(|key| {
-                    node.attributes
-                        .get(key)
-                        .map_or("".to_string(), |v| v.to_string())
-                })
-                .collect();
-            writeln!(nodes_writer, "{},{}", id, attrs.join(","))?;
+            let mut row = vec![id.to_string(), escape_csv_field(&node.data.to_string())];
+            row.extend(node_attrs.iter().map(|key| {
+                node.attributes
+                    .get(key)
+                    .map_or(String::new(), |v| escape_csv_field(&v.to_string()))
+            }));
+            writeln!(nodes_writer, "{}", row.join(","))?;
         }
 
-        // Save edges: create the edges CSV file
+        // Save edges using the same scheme, prefixed by the endpoints and weight.
         let mut edges_writer = File::create(edges_file)?;
         let mut edge_attrs: Vec<String> = self
             .edges
             .iter()
             .flat_map(|(_, edge)| edge.attributes.keys())
-            .collect::<std::collections::HashSet<_>>()
+            .collect::<HashSet<_>>()
             .into_iter()
             .cloned()
             .collect();
-        edge_attrs.sort(); // Sort for consistent column order
-        writeln!(edges_writer, "from,to,weight,{}", edge_attrs.join(","))?;
+        edge_attrs.sort();
 
-        // Write each edge's details and attributes
+        let mut header = vec![
+            "from".to_string(),
+            "to".to_string(),
+            "weight".to_string(),
+            "data".to_string(),
+        ];
+        header.extend(edge_attrs.iter().map(|k| escape_csv_field(k)));
+        writeln!(edges_writer, "{}", header.join(","))?;
+
         for (_, edge) in self.edges.iter() {
-            let attrs: Vec<String> = edge_attrs
-                .iter()
-                .map(|key| {
-                    edge.attributes
-                        .get(key)
-                        .map_or("".to_string(), |v| v.to_string())
-                })
-                .collect();
-            writeln!(
-                edges_writer,
-                "{},{},{},{}",
-                edge.from,
-                edge.to,
-                edge.weight,
-                attrs.join(",")
-            )?;
+            let mut row = vec![
+                edge.from.to_string(),
+                edge.to.to_string(),
+                edge.weight.to_string(),
+                escape_csv_field(&edge.data.to_string()),
+            ];
+            row.extend(edge_attrs.iter().map(|key| {
+                edge.attributes
+                    .get(key)
+                    .map_or(String::new(), |v| escape_csv_field(&v.to_string()))
+            }));
+            writeln!(edges_writer, "{}", row.join(","))?;
         }
 
         Ok(())
@@ -207,71 +262,88 @@ where
         <N as std::str::FromStr>::Err: std::fmt::Debug,
         <E as std::str::FromStr>::Err: std::fmt::Debug,
     {
-        // Initialize a new graph with the specified directionality
         let mut graph = Graph::new(directed);
 
-        // Load nodes: read the nodes CSV file
+        // Load nodes. The original IDs are remapped to freshly allocated ones, and the
+        // mapping is reused below to translate edge endpoints.
         let nodes_reader = BufReader::new(File::open(nodes_file)?);
         let mut lines = nodes_reader.lines();
-        let header = lines.next().ok_or(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Empty nodes file",
-        ))??;
-        let attr_keys: Vec<&str> = header.split(',').skip(1).collect();
+        let header = lines
+            .next()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Empty nodes file"))??;
+        let attr_keys: Vec<String> = split_csv_line(&header).into_iter().skip(2).collect();
 
-        // Parse each node line
+        let mut id_map: HashMap<usize, usize> = HashMap::new();
         for line in lines {
             let line = line?;
-            let parts: Vec<&str> = line.split(',').collect();
-            let _node_id: usize = parts[0].parse().map_err(|e| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("Node ID parse error: {:?}", e),
-                )
-            })?;
-            let data = parts[0].parse().map_err(|e| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("Node data parse error: {:?}", e),
-                )
-            })?;
-            let node = graph.nodes.insert(crate::graph::node::Node::new(data));
+            if line.is_empty() {
+                continue;
+            }
+            let parts = split_csv_line(&line);
+            let original_id: usize = parts
+                .first()
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, "Node line is missing an ID")
+                })?
+                .parse()
+                .map_err(|e| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!("Node ID parse error: {:?}", e),
+                    )
+                })?;
+            let data = parts
+                .get(1)
+                .map(String::as_str)
+                .unwrap_or("")
+                .parse()
+                .map_err(|e| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!("Node data parse error: {:?}", e),
+                    )
+                })?;
+            let node = graph.add_node(data);
+            id_map.insert(original_id, node);
 
-            // Load node attributes
-            for (key, value) in attr_keys.iter().zip(parts.iter().skip(1)) {
+            for (key, value) in attr_keys.iter().zip(parts.iter().skip(2)) {
                 if !value.is_empty() {
                     graph
-                        .set_node_attribute(node, key.to_string(), value.to_string())
+                        .set_node_attribute(node, key.clone(), value.clone())
                         .map_err(|e| {
-                            io::Error::new(
-                                io::ErrorKind::Other,
-                                format!("Failed to set node attribute: {:?}", e),
-                            )
+                            io::Error::other(format!("Failed to set node attribute: {:?}", e))
                         })?;
                 }
             }
         }
 
-        // Load edges: read the edges CSV file
+        // Load edges, translating endpoints through the ID map built above.
         let edges_reader = BufReader::new(File::open(edges_file)?);
         let mut lines = edges_reader.lines();
-        let header = lines.next().ok_or(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Empty edges file",
-        ))??;
-        let attr_keys: Vec<&str> = header.split(',').skip(3).collect();
+        let header = lines
+            .next()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Empty edges file"))??;
+        let attr_keys: Vec<String> = split_csv_line(&header).into_iter().skip(4).collect();
 
-        // Parse each edge line
         for line in lines {
             let line = line?;
-            let parts: Vec<&str> = line.split(',').collect();
-            let from: usize = parts[0].parse().map_err(|e| {
+            if line.is_empty() {
+                continue;
+            }
+            let parts = split_csv_line(&line);
+            if parts.len() < 4 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("Edge line has too few fields: {}", line),
+                ));
+            }
+            let from_raw: usize = parts[0].parse().map_err(|e| {
                 io::Error::new(
                     io::ErrorKind::InvalidData,
                     format!("Edge 'from' parse error: {:?}", e),
                 )
             })?;
-            let to: usize = parts[1].parse().map_err(|e| {
+            let to_raw: usize = parts[1].parse().map_err(|e| {
                 io::Error::new(
                     io::ErrorKind::InvalidData,
                     format!("Edge 'to' parse error: {:?}", e),
@@ -283,12 +355,15 @@ where
                     format!("Weight parse error: {:?}", e),
                 )
             })?;
-            let data = parts.get(3).unwrap_or(&"").parse().map_err(|e| {
+            let data = parts[3].parse().map_err(|e| {
                 io::Error::new(
                     io::ErrorKind::InvalidData,
                     format!("Edge data parse error: {:?}", e),
                 )
             })?;
+
+            let from = id_map.get(&from_raw).copied().unwrap_or(from_raw);
+            let to = id_map.get(&to_raw).copied().unwrap_or(to_raw);
 
             graph.add_edge(from, to, weight, data).map_err(|e| {
                 io::Error::new(
@@ -297,16 +372,12 @@ where
                 )
             })?;
 
-            // Load edge attributes
-            for (key, value) in attr_keys.iter().zip(parts.iter().skip(3)) {
+            for (key, value) in attr_keys.iter().zip(parts.iter().skip(4)) {
                 if !value.is_empty() {
                     graph
-                        .set_edge_attribute(from, to, key.to_string(), value.to_string())
+                        .set_edge_attribute(from, to, key.clone(), value.clone())
                         .map_err(|e| {
-                            io::Error::new(
-                                io::ErrorKind::Other,
-                                format!("Failed to set edge attribute: {:?}", e),
-                            )
+                            io::Error::other(format!("Failed to set edge attribute: {:?}", e))
                         })?;
                 }
             }
@@ -320,7 +391,7 @@ where
 mod tests {
     use super::*;
 
-    /// Tests CSV input/output functionality.
+    /// Tests that node/edge data and attributes survive a save/load round-trip.
     #[test]
     fn test_csv_io() {
         let mut graph = Graph::<u32, String, String>::new(false);
@@ -334,11 +405,90 @@ mod tests {
             .set_edge_attribute(n1, n2, "type".to_string(), "road".to_string())
             .unwrap();
 
-        graph.save_to_csv("nodes.csv", "edges.csv").unwrap();
-        let loaded_graph =
-            Graph::<u32, String, String>::load_from_csv("nodes.csv", "edges.csv", false).unwrap();
+        graph
+            .save_to_csv("test_io_nodes.csv", "test_io_edges.csv")
+            .unwrap();
+        let loaded_graph = Graph::<u32, String, String>::load_from_csv(
+            "test_io_nodes.csv",
+            "test_io_edges.csv",
+            false,
+        )
+        .unwrap();
 
         assert_eq!(graph.nodes.len(), loaded_graph.nodes.len());
         assert_eq!(graph.edges.len(), loaded_graph.edges.len());
+        assert_eq!(
+            loaded_graph.get_node_attribute(n1, "color"),
+            Some(&"red".to_string())
+        );
+        assert_eq!(
+            loaded_graph.get_edge_attribute(n1, n2, "type"),
+            Some(&"road".to_string())
+        );
+        let edges = loaded_graph.get_all_edges();
+        assert_eq!(edges[0].3, "edge".to_string());
+    }
+
+    /// Values containing the field delimiter must be quoted and recovered intact.
+    #[test]
+    fn test_csv_io_quoted_values() {
+        let mut graph = Graph::<u32, String, String>::new(true);
+        let n1 = graph.add_node("Paris, France".to_string());
+        let n2 = graph.add_node("Berlin".to_string());
+        graph
+            .add_edge(n1, n2, 5, "rail, high-speed".to_string())
+            .unwrap();
+
+        graph
+            .save_to_csv("test_quote_nodes.csv", "test_quote_edges.csv")
+            .unwrap();
+        let loaded = Graph::<u32, String, String>::load_from_csv(
+            "test_quote_nodes.csv",
+            "test_quote_edges.csv",
+            true,
+        )
+        .unwrap();
+
+        assert_eq!(
+            loaded.get_node_attribute(n1, "missing"),
+            None,
+            "no spurious attributes should appear"
+        );
+        let nodes: Vec<_> = loaded.all_nodes().map(|(_, d)| d.clone()).collect();
+        assert!(nodes.contains(&"Paris, France".to_string()));
+        assert_eq!(loaded.get_all_edges()[0].3, "rail, high-speed".to_string());
+    }
+
+    /// Edges must still connect the right nodes when the saved IDs are non-contiguous.
+    #[test]
+    fn test_csv_io_remaps_sparse_ids() {
+        let mut graph = Graph::<u32, String, String>::new(true);
+        let a = graph.add_node("A".to_string());
+        let b = graph.add_node("B".to_string());
+        let c = graph.add_node("C".to_string());
+        graph.add_edge(a, c, 7, "ac".to_string()).unwrap();
+        // Remove the middle node so the surviving IDs (0 and 2) are sparse.
+        graph.remove_node(b).unwrap();
+
+        graph
+            .save_to_csv("test_sparse_nodes.csv", "test_sparse_edges.csv")
+            .unwrap();
+        let loaded = Graph::<u32, String, String>::load_from_csv(
+            "test_sparse_nodes.csv",
+            "test_sparse_edges.csv",
+            true,
+        )
+        .unwrap();
+
+        assert_eq!(loaded.nodes.len(), 2);
+        assert_eq!(loaded.edges.len(), 1);
+        let (from, to, weight, data) = loaded.get_all_edges()[0].clone();
+        assert_eq!(weight, 7);
+        assert_eq!(data, "ac".to_string());
+        assert_eq!(
+            loaded.all_nodes().find(|(id, _)| *id == from).unwrap().1,
+            "A"
+        );
+        assert_eq!(loaded.all_nodes().find(|(id, _)| *id == to).unwrap().1, "C");
     }
 }

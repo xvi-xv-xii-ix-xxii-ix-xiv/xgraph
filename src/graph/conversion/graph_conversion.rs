@@ -43,6 +43,7 @@
 //! ```
 
 use crate::graph::graph::Graph;
+use std::collections::HashMap;
 use std::hash::Hash;
 
 /// Error type for graph conversion operations.
@@ -191,9 +192,12 @@ where
         // Create a new graph with the same directionality
         let mut new_graph = Graph::<W, N2, E2>::new(self.directed);
 
-        // Convert nodes: use default values for new node data, copy attributes
-        for (_id, node) in self.nodes.iter() {
+        // Convert nodes: use default values for new node data, copy attributes.
+        // Source IDs may be sparse, so record how each maps onto the new graph's IDs.
+        let mut id_map = HashMap::new();
+        for (id, node) in self.nodes.iter() {
             let new_id = new_graph.add_node(N2::default());
+            id_map.insert(id, new_id);
             for (key, value) in &node.attributes {
                 new_graph
                     .set_node_attribute(new_id, key.clone(), value.clone())
@@ -203,13 +207,18 @@ where
 
         // Convert edges: use default values for new edge data, copy attributes
         for (from, to, weight, _) in self.get_all_edges() {
-            if new_graph.add_edge(from, to, weight, E2::default()).is_err() {
+            let new_from = *id_map.get(&from).unwrap_or(&from);
+            let new_to = *id_map.get(&to).unwrap_or(&to);
+            if new_graph
+                .add_edge(new_from, new_to, weight, E2::default())
+                .is_err()
+            {
                 return Err(GraphConversionError::EdgeAdditionFailed(from, to));
             }
             if let Some(attrs) = self.get_all_edge_attributes(from, to) {
                 for (key, value) in attrs {
                     new_graph
-                        .set_edge_attribute(from, to, key.clone(), value.clone())
+                        .set_edge_attribute(new_from, new_to, key.clone(), value.clone())
                         .map_err(|_| {
                             GraphConversionError::EdgeAttributeError(from, to, key.clone())
                         })?;
@@ -227,9 +236,12 @@ where
         // Create a new graph with the same directionality
         let mut new_graph = Graph::<W, String, String>::new(self.directed);
 
-        // Convert nodes: use node ID as string data, copy attributes
+        // Convert nodes: use node ID as string data, copy attributes.
+        // Track how each (possibly sparse) source ID maps onto the new graph's IDs.
+        let mut id_map = HashMap::new();
         for (id, node) in self.nodes.iter() {
             let new_id = new_graph.add_node(id.to_string());
+            id_map.insert(id, new_id);
             for (key, value) in &node.attributes {
                 new_graph
                     .set_node_attribute(new_id, key.clone(), value.clone())
@@ -239,8 +251,10 @@ where
 
         // Convert edges: use empty string as edge data, copy attributes
         for (from, to, weight, _) in self.get_all_edges() {
+            let new_from = *id_map.get(&from).unwrap_or(&from);
+            let new_to = *id_map.get(&to).unwrap_or(&to);
             if new_graph
-                .add_edge(from, to, weight, "".to_string())
+                .add_edge(new_from, new_to, weight, "".to_string())
                 .is_err()
             {
                 return Err(GraphConversionError::EdgeAdditionFailed(from, to));
@@ -248,7 +262,7 @@ where
             if let Some(attrs) = self.get_all_edge_attributes(from, to) {
                 for (key, value) in attrs {
                     new_graph
-                        .set_edge_attribute(from, to, key.clone(), value.clone())
+                        .set_edge_attribute(new_from, new_to, key.clone(), value.clone())
                         .map_err(|_| {
                             GraphConversionError::EdgeAttributeError(from, to, key.clone())
                         })?;

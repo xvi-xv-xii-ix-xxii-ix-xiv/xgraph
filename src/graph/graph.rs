@@ -83,6 +83,10 @@ where
     pub nodes: Slab<Node<W, N>>,
     pub edges: Slab<Edge<W, E>>,
     pub directed: bool,
+    /// Maps a normalized `(from, to)` pair to the IDs of the edges connecting them, so that
+    /// edge lookups, attribute access, and removal run in time proportional to the number of
+    /// parallel edges between the two nodes rather than scanning every edge in the graph.
+    edge_index: HashMap<(NodeId, NodeId), Vec<usize>>,
 }
 
 impl<W, N, E> Graph<W, N, E>
@@ -106,9 +110,10 @@ where
     /// ```
     pub fn new(directed: bool) -> Self {
         Self {
-            nodes: Slab::with_capacity(1024),
-            edges: Slab::with_capacity(4096),
+            nodes: Slab::new(),
+            edges: Slab::new(),
             directed,
+            edge_index: HashMap::new(),
         }
     }
 
@@ -154,16 +159,29 @@ where
         if !self.nodes.contains(node) {
             return Ok(false);
         }
-        let edges_to_remove: Vec<_> = self
+        let edges_to_remove: Vec<(usize, NodeId, NodeId)> = self
             .edges
             .iter()
             .filter(|(_, e)| e.from == node || e.to == node)
-            .map(|(id, _)| id)
+            .map(|(id, e)| (id, e.from, e.to))
             .collect();
 
-        for edge_id in edges_to_remove {
+        for (edge_id, from, to) in edges_to_remove {
             self.edges.remove(edge_id);
+            if let Some(ids) = self.edge_index.get_mut(&(from, to)) {
+                ids.retain(|&id| id != edge_id);
+                if ids.is_empty() {
+                    self.edge_index.remove(&(from, to));
+                }
+            }
         }
+
+        // Drop neighbor references to the removed node from every other node so the
+        // adjacency lists stay consistent with the surviving edges.
+        for (_, other) in self.nodes.iter_mut() {
+            other.neighbors.retain(|&(neighbor, _)| neighbor != node);
+        }
+
         self.nodes.remove(node);
         Ok(true)
     }
@@ -212,7 +230,8 @@ where
             attributes: HashMap::new(),
         };
 
-        let _edge_id = self.edges.insert(edge);
+        let edge_id = self.edges.insert(edge);
+        self.edge_index.entry((from, to)).or_default().push(edge_id);
 
         self.nodes[from].neighbors.push((to, weight));
         if !self.directed {
@@ -289,25 +308,19 @@ where
     /// assert!(graph.remove_edge(a, b).is_ok());
     /// ```
     pub fn remove_edge(&mut self, from: NodeId, to: NodeId) -> Result<(), GraphError> {
-        let directed = self.directed;
-        let edge_ids: Vec<_> = self
-            .edges
-            .iter()
-            .filter(|(_, e)| Self::edge_matches(e, from, to, directed))
-            .map(|(id, _)| id)
-            .collect();
-
-        if edge_ids.is_empty() {
-            return Err(GraphError::EdgeNotFound { from, to });
-        }
+        let (a, b) = self.normalize_edge(from, to);
+        let edge_ids = match self.edge_index.remove(&(a, b)) {
+            Some(ids) if !ids.is_empty() => ids,
+            _ => return Err(GraphError::EdgeNotFound { from, to }),
+        };
 
         for edge_id in edge_ids {
             self.edges.remove(edge_id);
         }
 
-        self.nodes[from].neighbors.retain(|&(n, _)| n != to);
+        self.nodes[a].neighbors.retain(|&(n, _)| n != b);
         if !self.directed {
-            self.nodes[to].neighbors.retain(|&(n, _)| n != from);
+            self.nodes[b].neighbors.retain(|&(n, _)| n != a);
         }
 
         Ok(())
@@ -392,7 +405,10 @@ where
     where
         W: Default + Copy,
     {
-        let size = self.nodes.len();
+        // The matrix is indexed by node ID. Because nodes are stored in a slab,
+        // IDs may be sparse after removals, so the matrix is sized by the largest
+        // ID present rather than by the node count to keep indexing valid.
+        let size = self.nodes.iter().map(|(id, _)| id + 1).max().unwrap_or(0);
         let mut matrix = vec![vec![W::default(); size]; size];
 
         for (_, edge) in self.edges.iter() {
@@ -464,19 +480,17 @@ where
         key: String,
         value: String,
     ) -> Result<bool, GraphError> {
-        let mut found = false;
-        let directed = self.directed;
-        for (_, edge) in self.edges.iter_mut() {
-            if Self::edge_matches(edge, from, to, directed) {
+        let (a, b) = self.normalize_edge(from, to);
+        let edge_ids = match self.edge_index.get(&(a, b)) {
+            Some(ids) if !ids.is_empty() => ids.clone(),
+            _ => return Err(GraphError::EdgeNotFound { from, to }),
+        };
+        for id in edge_ids {
+            if let Some(edge) = self.edges.get_mut(id) {
                 edge.attributes.insert(key.clone(), value.clone());
-                found = true;
             }
         }
-        if found {
-            Ok(true)
-        } else {
-            Err(GraphError::EdgeNotFound { from, to })
-        }
+        Ok(true)
     }
 
     /// Gets a node attribute value.
@@ -523,10 +537,12 @@ where
     /// assert_eq!(graph.get_edge_attribute(a, b, "type"), Some(&"rail".into()));
     /// ```
     pub fn get_edge_attribute(&self, from: NodeId, to: NodeId, key: &str) -> Option<&String> {
-        self.edges
-            .iter()
-            .find(|(_, e)| Self::edge_matches(e, from, to, self.directed))
-            .and_then(|(_, e)| e.attributes.get(key))
+        let (a, b) = self.normalize_edge(from, to);
+        self.edge_index
+            .get(&(a, b))
+            .and_then(|ids| ids.first())
+            .and_then(|&id| self.edges.get(id))
+            .and_then(|edge| edge.attributes.get(key))
     }
 
     /// Gets all attributes for an edge.
@@ -555,10 +571,12 @@ where
         from: NodeId,
         to: NodeId,
     ) -> Option<&HashMap<String, String>> {
-        self.edges
-            .iter()
-            .find(|(_, e)| Self::edge_matches(e, from, to, self.directed))
-            .map(|(_, e)| &e.attributes)
+        let (a, b) = self.normalize_edge(from, to);
+        self.edge_index
+            .get(&(a, b))
+            .and_then(|ids| ids.first())
+            .and_then(|&id| self.edges.get(id))
+            .map(|edge| &edge.attributes)
     }
 
     /// Gets all edges in the graph.
@@ -665,15 +683,6 @@ where
         }
         (from, to)
     }
-
-    /// Checks if an edge matches the given from/to nodes considering directionality.
-    fn edge_matches(edge: &Edge<W, E>, from: NodeId, to: NodeId, directed: bool) -> bool {
-        if directed {
-            edge.from == from && edge.to == to
-        } else {
-            (edge.from == from && edge.to == to) || (edge.from == to && edge.to == from)
-        }
-    }
 }
 
 #[cfg(test)]
@@ -775,26 +784,49 @@ mod tests {
         graph.add_edge(n1, n2, 50, "Highway").unwrap();
         assert_eq!(graph.get_neighbors(n1).len(), 1);
     }
-}
 
-// Assuming these are defined in a separate module (graph.rs)
-pub mod graph {
-    use super::*;
-    /// Represents a node in the graph.
-    #[derive(Debug, Clone)]
-    pub struct Node<W, N> {
-        pub data: N,
-        pub neighbors: Vec<(NodeId, W)>,
-        pub attributes: HashMap<String, String>,
+    #[test]
+    fn test_remove_node_keeps_graph_consistent() {
+        let mut graph = Graph::<u32, &str, ()>::new(false);
+        let a = graph.add_node("A");
+        let b = graph.add_node("B");
+        let c = graph.add_node("C");
+        graph.add_edge(a, b, 1, ()).unwrap();
+        graph.add_edge(b, c, 1, ()).unwrap();
+
+        assert!(graph.remove_node(b).unwrap());
+
+        // The incident edges are gone and no stale neighbor references remain.
+        assert_eq!(graph.get_all_edges().len(), 0);
+        assert!(graph.get_neighbors(a).is_empty());
+        assert!(graph.get_neighbors(c).is_empty());
+        assert!(graph.validate_graph());
+        // A fresh edge between the survivors still works after the removal.
+        graph.add_edge(a, c, 5, ()).unwrap();
+        assert_eq!(graph.get_edge_attribute(a, c, "x"), None);
+        assert_eq!(graph.get_all_edges().len(), 1);
     }
 
-    /// Represents an edge in the graph.
-    #[derive(Debug, Clone)]
-    pub struct Edge<W, E> {
-        pub from: NodeId,
-        pub to: NodeId,
-        pub weight: W,
-        pub data: E,
-        pub attributes: HashMap<String, String>,
+    #[test]
+    fn test_edge_attributes_with_parallel_edges() {
+        // Undirected lookups must succeed regardless of the argument order, and setting an
+        // attribute must reach every parallel edge between the pair.
+        let mut graph = Graph::<u32, &str, &str>::new(false);
+        let a = graph.add_node("A");
+        let b = graph.add_node("B");
+        graph.add_edge(a, b, 1, "first").unwrap();
+        graph.add_edge(b, a, 2, "second").unwrap();
+
+        graph
+            .set_edge_attribute(b, a, "lane".into(), "fast".into())
+            .unwrap();
+        assert_eq!(graph.get_edge_attribute(a, b, "lane"), Some(&"fast".into()));
+
+        graph.remove_edge(b, a).unwrap();
+        assert_eq!(graph.get_all_edges().len(), 0);
+        assert!(matches!(
+            graph.remove_edge(a, b),
+            Err(GraphError::EdgeNotFound { .. })
+        ));
     }
 }

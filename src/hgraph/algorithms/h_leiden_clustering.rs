@@ -191,14 +191,27 @@ where
         allowed_edge_types: &[E],
         config: CommunityConfig,
     ) -> Result<HashMap<usize, Vec<usize>>> {
-        // Step 1: Identify nodes in the subgraph defined by allowed_edge_types
-        let mut relevant_nodes = HashSet::new();
+        // Map slab node IDs to contiguous indices; IDs may be sparse after removals.
+        let index_to_id: Vec<usize> = self.nodes.iter().map(|(id, _)| id).collect();
+        let id_to_index: HashMap<usize, usize> = index_to_id
+            .iter()
+            .enumerate()
+            .map(|(index, &id)| (id, index))
+            .collect();
+
+        // Step 1: Build the type-filtered adjacency over indices and record which
+        // nodes have at least one incident edge of an allowed type.
+        let mut relevant_indices = HashSet::new();
         let adjacency_list: Vec<Vec<(usize, f64)>> = self
             .nodes
             .iter()
-            .map(|(node, _)| {
+            .enumerate()
+            .map(|(index, (node, _))| {
                 let mut neighbor_weights: HashMap<usize, f64> = HashMap::new();
                 for (neighbor, edges) in self.get_neighbors(node) {
+                    let Some(&neighbor_index) = id_to_index.get(&neighbor) else {
+                        continue;
+                    };
                     let total_weight: f64 = edges
                         .iter()
                         .filter(|(edge_id, _)| {
@@ -212,32 +225,36 @@ where
                         .map(|(_, w)| Into::<f64>::into(*w))
                         .sum();
                     if total_weight > 0.0 {
-                        neighbor_weights.insert(neighbor, total_weight);
-                        relevant_nodes.insert(node);
-                        relevant_nodes.insert(neighbor);
+                        neighbor_weights.insert(neighbor_index, total_weight);
+                        relevant_indices.insert(index);
+                        relevant_indices.insert(neighbor_index);
                     }
                 }
                 neighbor_weights.into_iter().collect()
             })
             .collect();
 
-        // Step 2: Restrict adjacency_list to relevant nodes
-        let mut node_mapping = HashMap::new();
-        let mut reverse_mapping = HashMap::new();
-        let mut new_adjacency_list = Vec::new();
-        for (old_id, neighbors) in adjacency_list.iter().enumerate() {
-            if relevant_nodes.contains(&old_id) {
-                let new_id = new_adjacency_list.len();
-                node_mapping.insert(old_id, new_id);
-                reverse_mapping.insert(new_id, old_id);
-                let remapped_neighbors: Vec<(usize, f64)> = neighbors
-                    .iter()
-                    .filter(|(n, _)| relevant_nodes.contains(n))
-                    .filter_map(|(n, w)| node_mapping.get(n).map(|&new_n| (new_n, *w)))
-                    .collect();
-                new_adjacency_list.push(remapped_neighbors);
+        // Step 2: Restrict to relevant nodes. Compact IDs are assigned in a first pass
+        // so that every edge between relevant nodes survives the second pass (a single
+        // pass would drop edges pointing at not-yet-numbered nodes).
+        let mut compact_of_index = HashMap::new();
+        let mut index_of_compact = Vec::new();
+        for index in 0..adjacency_list.len() {
+            if relevant_indices.contains(&index) {
+                compact_of_index.insert(index, index_of_compact.len());
+                index_of_compact.push(index);
             }
         }
+
+        let new_adjacency_list: Vec<Vec<(usize, f64)>> = index_of_compact
+            .iter()
+            .map(|&index| {
+                adjacency_list[index]
+                    .iter()
+                    .filter_map(|(n, w)| compact_of_index.get(n).map(|&c| (c, *w)))
+                    .collect()
+            })
+            .collect();
 
         // Step 3: Run Leiden on the relevant nodes
         let mut state = LeidenState::initialize(&new_adjacency_list, config.clone())?;
@@ -262,13 +279,14 @@ where
         state.merge_small_communities(config.min_community_size)?;
         state.resolve_hierarchy()?;
 
-        // Step 4: Map results back to original IDs
+        // Step 4: Map results back to original node IDs.
         let communities = state.get_communities()?;
         let mut result = HashMap::new();
         for (comm_id, nodes) in communities {
             let remapped_nodes: Vec<usize> = nodes
                 .iter()
-                .filter_map(|n| reverse_mapping.get(n).copied())
+                .filter_map(|&compact| index_of_compact.get(compact).copied())
+                .filter_map(|index| index_to_id.get(index).copied())
                 .collect();
             if !remapped_nodes.is_empty() {
                 result.insert(comm_id, remapped_nodes);
@@ -1045,12 +1063,18 @@ mod tests {
     #[test]
     fn test_community_detection_basic() {
         let graph = create_test_graph();
-        let communities = graph.detect_communities(0.2).unwrap();
+        let config = CommunityConfig {
+            gamma: 0.2,
+            deterministic: true,
+            seed: Some(42),
+            ..CommunityConfig::default()
+        };
+        let communities = graph.detect_communities_with_config(config).unwrap();
 
         assert_eq!(communities.len(), 2, "Should detect exactly 2 communities");
         let mut found_clique = false;
         let mut found_pair = false;
-        for (_, nodes) in &communities {
+        for nodes in communities.values() {
             if nodes.len() == 3 && nodes.contains(&0) && nodes.contains(&1) && nodes.contains(&2) {
                 found_clique = true;
             }
@@ -1090,7 +1114,7 @@ mod tests {
         assert_eq!(communities1.len(), 2, "Should detect 2 communities");
         let mut found_clique = false;
         let mut found_pair = false;
-        for (_, nodes) in &communities1 {
+        for nodes in communities1.values() {
             if nodes.len() == 3 && nodes.contains(&0) && nodes.contains(&1) && nodes.contains(&2) {
                 found_clique = true;
             }
@@ -1139,7 +1163,7 @@ mod tests {
 
         let modularity = state.calculate_modularity();
         assert!(
-            modularity >= -1.0 && modularity <= 1.0,
+            (-1.0..=1.0).contains(&modularity),
             "Modularity should be between -1 and 1"
         );
     }
@@ -1151,7 +1175,13 @@ mod tests {
             .add_edge(0, 1, 2.0, TestEdge("colleague".to_string()))
             .unwrap();
 
-        let communities = graph.detect_communities(1.0).unwrap();
+        let config = CommunityConfig {
+            gamma: 0.2,
+            deterministic: true,
+            seed: Some(42),
+            ..CommunityConfig::default()
+        };
+        let communities = graph.detect_communities_with_config(config).unwrap();
         assert_eq!(
             communities.len(),
             2,
@@ -1159,7 +1189,7 @@ mod tests {
         );
         let mut found_clique = false;
         let mut found_pair = false;
-        for (_, nodes) in &communities {
+        for nodes in communities.values() {
             if nodes.len() == 3 && nodes.contains(&0) && nodes.contains(&1) && nodes.contains(&2) {
                 found_clique = true;
             }
@@ -1195,7 +1225,7 @@ mod tests {
         assert_eq!(communities.len(), 2, "Should detect 2 communities");
         let mut found_clique = false;
         let mut found_pair = false;
-        for (_, nodes) in &communities {
+        for nodes in communities.values() {
             if nodes.len() == 3 && nodes.contains(&0) && nodes.contains(&1) && nodes.contains(&2) {
                 found_clique = true;
             }
@@ -1235,7 +1265,7 @@ mod tests {
         assert_eq!(communities.len(), 2, "Should detect 2 communities");
         let mut found_clique = false;
         let mut found_pair = false;
-        for (_, nodes) in &communities {
+        for nodes in communities.values() {
             if nodes.len() == 3 && nodes.contains(&0) && nodes.contains(&1) && nodes.contains(&2) {
                 found_clique = true;
             }

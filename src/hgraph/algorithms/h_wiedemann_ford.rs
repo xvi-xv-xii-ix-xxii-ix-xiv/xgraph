@@ -136,7 +136,7 @@ where
             .collect();
 
         // Sort by decreasing degree for greedy selection
-        nodes_with_degree.sort_by(|a, b| b.1.cmp(&a.1));
+        nodes_with_degree.sort_by_key(|&(_, degree)| std::cmp::Reverse(degree));
 
         // Step 2: Greedily cover connected nodes
         for (node, _) in &nodes_with_degree {

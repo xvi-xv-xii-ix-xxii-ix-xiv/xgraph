@@ -1,5 +1,5 @@
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
-use xgraph::hgraph::prelude::*;
+use xgraph::graph::graph::Graph;
 
 fn benchmark_adjacency_matrix(c: &mut Criterion) {
     // Создание графа с 1000 узлами и рёбрами

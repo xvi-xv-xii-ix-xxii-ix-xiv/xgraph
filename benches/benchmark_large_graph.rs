@@ -1,6 +1,6 @@
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
-use xgraph::hgraph::algorithms::shortest_path::ShortestPath;
-use xgraph::hgraph::prelude::*;
+use xgraph::graph::algorithms::shortest_path::ShortestPath;
+use xgraph::graph::graph::Graph;
 
 fn benchmark_large_graph(c: &mut Criterion) {
     // Создание большого графа
@@ -22,7 +22,7 @@ fn benchmark_large_graph(c: &mut Criterion) {
     c.bench_function("large graph dijkstra 10,000 nodes", |b| {
         b.iter(|| {
             // Вызываем алгоритм Dijkstra для поиска кратчайшего пути
-            black_box(graph.dijkstra(0));
+            let _ = black_box(graph.dijkstra(0));
         });
     });
 }
