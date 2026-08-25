@@ -279,8 +279,6 @@ where
     /// The incident edges are reported first, so an observer never has to work out for
     /// itself what the removal took with it.
     pub fn remove_node(&mut self, node: NodeId) -> Result<bool, G::Error> {
-        use crate::core::view::GraphView;
-
         let incident: Vec<(EdgeId, NodeId, NodeId)> = self
             .graph
             .node_id_vec()
