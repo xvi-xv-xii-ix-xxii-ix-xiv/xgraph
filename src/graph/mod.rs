@@ -6,6 +6,7 @@ pub mod edge;
 #[allow(clippy::module_inception)]
 pub mod graph;
 pub mod node;
+pub mod view;
 
 pub use algorithms::{
     bridges, centrality, connectivity, leiden_clustering, search, shortest_path, wiedemann_ford,

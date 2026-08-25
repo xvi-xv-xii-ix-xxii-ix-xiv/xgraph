@@ -3,6 +3,8 @@
 //! A comprehensive graph theory library providing data structures and algorithms
 //! for working with directed and undirected graphs.
 
+pub mod core;
+
 #[cfg(feature = "graph")]
 pub mod graph;
 #[cfg(feature = "hgraph")]

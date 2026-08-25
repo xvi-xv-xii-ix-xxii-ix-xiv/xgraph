@@ -1,0 +1,18 @@
+//! Storage-agnostic core of the library.
+//!
+//! Everything in this module is expressed in terms of the [`GraphView`] abstraction rather
+//! than a concrete graph type. That is what lets a single implementation of an algorithm
+//! serve both the homogeneous [`Graph`](crate::graph::Graph) and the heterogeneous
+//! [`HeterogeneousGraph`](crate::hgraph::HeterogeneousGraph) — previously each algorithm
+//! existed twice, and the two copies had already drifted apart in their error handling and
+//! their trait bounds.
+//!
+//! The dependency direction is strict: `core` knows nothing about the concrete graphs, the
+//! CSV adapters, or the `graph`/`hgraph` cargo features. The concrete types depend on
+//! `core` by implementing [`GraphView`], never the other way round.
+
+pub mod filter;
+pub mod view;
+
+pub use filter::{EdgeFiltered, NodeFiltered};
+pub use view::{EdgeId, GraphView, Link, NodeId};
