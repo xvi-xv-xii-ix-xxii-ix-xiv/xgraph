@@ -7,15 +7,32 @@
 
 #[cfg(feature = "hgraph")]
 use crate::hgraph::h_graph::HeterogeneousGraph;
-use std::collections::HashSet;
 #[cfg(feature = "hgraph")]
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 #[cfg(feature = "hgraph")]
 use std::fmt::Debug;
 #[cfg(feature = "hgraph")]
 use std::hash::Hash;
+
 #[cfg(feature = "hgraph")]
-use std::ops::{Add, AddAssign};
+impl From<crate::core::CentralityError> for CentralityError {
+    fn from(error: crate::core::CentralityError) -> Self {
+        match error {
+            crate::core::CentralityError::InvalidNode(id) => {
+                CentralityError::InvalidNodeReference(id)
+            }
+            crate::core::CentralityError::InvalidParameter {
+                name,
+                value,
+                expected,
+            } => CentralityError::InvalidParameter {
+                name,
+                value,
+                expected,
+            },
+        }
+    }
+}
 
 // Error handling additions
 
@@ -26,11 +43,30 @@ use std::ops::{Add, AddAssign};
 pub enum CentralityError {
     /// Indicates an edge referenced in the graph does not exist.
     InvalidEdgeReference(usize),
+    /// Indicates a node referenced in the graph does not exist.
+    InvalidNodeReference(usize),
+    /// Indicates a parameter outside the range the measure is defined for.
+    InvalidParameter {
+        /// The parameter's name.
+        name: &'static str,
+        /// The value supplied.
+        value: f64,
+        /// What the measure requires.
+        expected: &'static str,
+    },
 }
 
 impl std::fmt::Display for CentralityError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            CentralityError::InvalidNodeReference(id) => {
+                write!(f, "Invalid node reference: node ID {} not found", id)
+            }
+            CentralityError::InvalidParameter {
+                name,
+                value,
+                expected,
+            } => write!(f, "Parameter `{}` is {}, expected {}", name, value, expected),
             CentralityError::InvalidEdgeReference(id) => {
                 write!(f, "Invalid edge reference: edge ID {} not found", id)
             }
@@ -53,6 +89,11 @@ pub type Result<T> = std::result::Result<T, CentralityError>;
 /// comes in two variants: one for all edges and one filtered by edge types. All methods return
 /// a `Result` to handle potential errors gracefully instead of panicking.
 #[cfg(feature = "hgraph")]
+#[deprecated(
+    since = "3.0.0",
+    note = "superseded by `xgraph::core::Centrality`; the `*_by_types` variants become \
+            `graph.of_edge_kinds(&[..])` followed by the ordinary method"
+)]
 pub trait HeteroCentrality<W, N, E> {
     /// Computes the degree centrality for each node.
     ///
@@ -220,343 +261,49 @@ pub trait HeteroCentrality<W, N, E> {
 }
 
 #[cfg(feature = "hgraph")]
+#[cfg(feature = "hgraph")]
+#[allow(deprecated)]
 impl<W, N, E> HeteroCentrality<W, N, E> for HeterogeneousGraph<W, N, E>
 where
-    W: Copy + Default + PartialEq + PartialOrd + Add<Output = W> + AddAssign + Into<f64> + Debug,
+    W: Copy + Default + PartialEq + Debug + Into<f64> + std::ops::Add<Output = W> + PartialOrd,
     N: Clone + Eq + Hash + Debug + crate::hgraph::h_node::NodeType,
     E: Clone + Default + Debug + crate::hgraph::h_edge::EdgeType,
 {
     fn degree_centrality(&self) -> Result<HashMap<usize, usize>> {
-        Ok(self
-            .nodes
-            .iter()
-            .map(|(id, node)| {
-                let degree = node.neighbors.iter().map(|(_, edges)| edges.len()).sum();
-                (id, degree)
-            })
-            .collect())
+        Ok(crate::core::Centrality::degree_centrality(self))
     }
 
     fn degree_centrality_by_types(&self, edge_types: &[&str]) -> Result<HashMap<usize, usize>> {
-        let centrality = self
-            .nodes
-            .iter()
-            .map(|(id, node)| {
-                let degree = node
-                    .neighbors
-                    .iter()
-                    .map(|(_, edges)| {
-                        edges
-                            .iter()
-                            .filter(|&&(edge_id, _)| {
-                                self.edges
-                                    .get(edge_id)
-                                    .map(|edge| {
-                                        edge_types.contains(&edge.data.as_string().as_str())
-                                    })
-                                    .ok_or(CentralityError::InvalidEdgeReference(edge_id))
-                                    .unwrap_or(false)
-                            })
-                            .count()
-                    })
-                    .sum();
-                (id, degree)
-            })
-            .collect();
-        Ok(centrality)
+        Ok(crate::core::Centrality::degree_centrality(
+            &self.of_edge_kinds(edge_types),
+        ))
     }
 
     fn betweenness_centrality(&self) -> Result<HashMap<usize, f64>> {
-        let nodes: Vec<usize> = (0..self.nodes.len())
-            .filter(|&id| self.nodes.contains(id))
-            .collect();
-        let num_nodes = nodes.len();
-        let mut betweenness = HashMap::new();
-
-        if num_nodes <= 1 {
-            return Ok(nodes.iter().map(|&n| (n, 0.0)).collect());
-        }
-
-        for &s in &nodes {
-            let mut stack = Vec::new();
-            let mut pred: Vec<Vec<usize>> = vec![Vec::new(); self.nodes.len()];
-            let mut sigma = vec![0.0; self.nodes.len()];
-            let mut dist: Vec<Option<W>> = vec![None; self.nodes.len()];
-
-            sigma[s] = 1.0;
-            dist[s] = Some(W::default());
-
-            let mut queue = VecDeque::new();
-            queue.push_back(s);
-
-            while let Some(v) = queue.pop_front() {
-                stack.push(v);
-                if let Some(node) = self.nodes.get(v) {
-                    for &(w, ref edges) in &node.neighbors {
-                        let min_edge_weight = edges
-                            .iter()
-                            .map(|&(_eid, weight)| weight)
-                            .min_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-                            .unwrap();
-
-                        let new_dist = dist[v].unwrap() + min_edge_weight;
-                        if dist[w].is_none() {
-                            dist[w] = Some(new_dist);
-                            queue.push_back(w);
-                        }
-                        if dist[w] == Some(new_dist) {
-                            sigma[w] += sigma[v];
-                            pred[w].push(v);
-                        }
-                    }
-                }
-            }
-
-            let mut delta = vec![0.0; self.nodes.len()];
-            while let Some(w) = stack.pop() {
-                for &v in &pred[w] {
-                    delta[v] += (sigma[v] / sigma[w]) * (1.0 + delta[w]);
-                }
-                if w != s {
-                    *betweenness.entry(w).or_insert(0.0) += delta[w];
-                }
-            }
-        }
-
-        if !self.directed {
-            betweenness.values_mut().for_each(|v| *v /= 2.0);
-        }
-
-        let scale = if self.directed {
-            1.0 / ((num_nodes - 1) * (num_nodes - 2)) as f64
-        } else {
-            1.0 / ((num_nodes - 1) * (num_nodes - 2) / 2) as f64
-        };
-
-        betweenness.iter_mut().for_each(|(_, v)| *v *= scale);
-        Ok(betweenness)
+        crate::core::Centrality::betweenness_centrality(self).map_err(CentralityError::from)
     }
 
     fn betweenness_centrality_by_types(&self, edge_types: &[&str]) -> Result<HashMap<usize, f64>> {
-        // Step 1: Identify nodes in the subgraph induced by edge_types
-        let mut subgraph_nodes = HashSet::new();
-        for (id, node) in &self.nodes {
-            for &(w, ref edges) in &node.neighbors {
-                if edges.iter().any(|&(edge_id, _)| {
-                    self.edges
-                        .get(edge_id)
-                        .map(|edge| edge_types.contains(&edge.data.as_string().as_str()))
-                        .ok_or(CentralityError::InvalidEdgeReference(edge_id))
-                        .unwrap_or(false)
-                }) {
-                    subgraph_nodes.insert(id);
-                    subgraph_nodes.insert(w);
-                }
-            }
-        }
-        let nodes: Vec<usize> = subgraph_nodes.into_iter().collect();
-        let num_nodes = nodes.len();
-        let mut betweenness = HashMap::new();
+        // This measure has always been reported over the subgraph *induced* by the chosen
+        // edge types: nodes left with no edge of those types drop out entirely, and the
+        // normalisation counts only the nodes that remain. Composing a node filter on top
+        // of the edge filter says exactly that, with no algorithm of its own.
+        let by_kind = self.of_edge_kinds(edge_types);
+        let connected: std::collections::HashSet<usize> = crate::core::GraphView::node_ids(&by_kind)
+            .filter(|&node| crate::core::GraphView::links(&by_kind, node).next().is_some())
+            .collect();
+        let induced = crate::core::NodeFiltered::new(&by_kind, move |node| connected.contains(&node));
 
-        if num_nodes <= 1 {
-            return Ok(self.nodes.iter().map(|(id, _)| (id, 0.0)).collect());
-        }
-
-        for &s in &nodes {
-            let mut stack = Vec::new();
-            let mut pred: Vec<Vec<usize>> = vec![Vec::new(); self.nodes.len()];
-            let mut sigma = vec![0.0; self.nodes.len()];
-            let mut dist: Vec<Option<W>> = vec![None; self.nodes.len()];
-
-            sigma[s] = 1.0;
-            dist[s] = Some(W::default());
-
-            let mut queue = VecDeque::new();
-            queue.push_back(s);
-
-            while let Some(v) = queue.pop_front() {
-                stack.push(v);
-                if let Some(node) = self.nodes.get(v) {
-                    for &(w, ref edges) in &node.neighbors {
-                        let filtered_edges: Vec<_> = edges
-                            .iter()
-                            .filter(|&&(edge_id, _)| {
-                                self.edges
-                                    .get(edge_id)
-                                    .map(|edge| {
-                                        edge_types.contains(&edge.data.as_string().as_str())
-                                    })
-                                    .ok_or(CentralityError::InvalidEdgeReference(edge_id))
-                                    .unwrap_or(false)
-                            })
-                            .collect();
-
-                        if filtered_edges.is_empty() {
-                            continue;
-                        }
-
-                        let min_edge_weight = filtered_edges
-                            .iter()
-                            .map(|&(_, weight)| weight)
-                            .min_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-                            .unwrap();
-
-                        let new_dist = dist[v].unwrap() + *min_edge_weight;
-                        if dist[w].is_none() {
-                            dist[w] = Some(new_dist);
-                            queue.push_back(w);
-                        }
-                        if dist[w] == Some(new_dist) {
-                            sigma[w] += sigma[v];
-                            pred[w].push(v);
-                        }
-                    }
-                }
-            }
-
-            let mut delta = vec![0.0; self.nodes.len()];
-            while let Some(w) = stack.pop() {
-                for &v in &pred[w] {
-                    delta[v] += (sigma[v] / sigma[w]) * (1.0 + delta[w]);
-                }
-                if w != s {
-                    *betweenness.entry(w).or_insert(0.0) += delta[w];
-                }
-            }
-        }
-
-        if !self.directed {
-            betweenness.values_mut().for_each(|v| *v /= 2.0);
-        }
-
-        // Step 2: Normalize based on subgraph size
-        let scale = if self.directed {
-            1.0 / ((num_nodes - 1) * (num_nodes - 2)) as f64
-        } else {
-            1.0 / ((num_nodes - 1) * (num_nodes - 2) / 2) as f64
-        };
-
-        // Initialize all nodes with 0.0, then update with scaled values
-        let mut result = self
-            .nodes
-            .iter()
-            .map(|(id, _)| (id, 0.0))
-            .collect::<HashMap<_, _>>();
-        for (&node, &value) in &betweenness {
-            result.insert(node, value * scale);
-        }
-
-        Ok(result)
+        crate::core::Centrality::betweenness_centrality(&induced).map_err(CentralityError::from)
     }
 
     fn closeness_centrality(&self) -> Result<HashMap<usize, f64>> {
-        let nodes: Vec<usize> = (0..self.nodes.len())
-            .filter(|&id| self.nodes.contains(id))
-            .collect();
-        let mut closeness = HashMap::new();
-
-        for &node in &nodes {
-            let mut dist = HashMap::new();
-            let mut queue = VecDeque::new();
-
-            dist.insert(node, W::default());
-            queue.push_back(node);
-
-            while let Some(v) = queue.pop_front() {
-                if let Some(n) = self.nodes.get(v) {
-                    for &(w, ref edges) in &n.neighbors {
-                        let min_edge_weight = edges
-                            .iter()
-                            .map(|&(_eid, weight)| weight)
-                            .min_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-                            .unwrap();
-
-                        let new_dist = dist[&v] + min_edge_weight;
-                        if let std::collections::hash_map::Entry::Vacant(e) = dist.entry(w) {
-                            e.insert(new_dist);
-                            queue.push_back(w);
-                        }
-                    }
-                }
-            }
-
-            let total_dist: W = dist.values().fold(W::default(), |acc, &d| acc + d);
-            let reachable = dist.len().saturating_sub(1);
-            let total_dist_f64: f64 = total_dist.into();
-            let centrality = if total_dist_f64 > 0.0 && reachable > 0 {
-                reachable as f64 / total_dist_f64
-            } else {
-                0.0
-            };
-
-            closeness.insert(node, centrality);
-        }
-
-        Ok(closeness)
+        crate::core::Centrality::closeness_centrality(self).map_err(CentralityError::from)
     }
 
     fn closeness_centrality_by_types(&self, edge_types: &[&str]) -> Result<HashMap<usize, f64>> {
-        let nodes: Vec<usize> = (0..self.nodes.len())
-            .filter(|&id| self.nodes.contains(id))
-            .collect();
-        let mut closeness = HashMap::new();
-
-        for &node in &nodes {
-            let mut dist = HashMap::new();
-            let mut queue = VecDeque::new();
-
-            dist.insert(node, W::default());
-            queue.push_back(node);
-
-            while let Some(v) = queue.pop_front() {
-                if let Some(n) = self.nodes.get(v) {
-                    for &(w, ref edges) in &n.neighbors {
-                        // Filter edges by types
-                        let filtered_edges: Vec<_> = edges
-                            .iter()
-                            .filter(|&&(edge_id, _)| {
-                                self.edges
-                                    .get(edge_id)
-                                    .map(|edge| {
-                                        edge_types.contains(&edge.data.as_string().as_str())
-                                    })
-                                    .ok_or(CentralityError::InvalidEdgeReference(edge_id))
-                                    .unwrap_or(false)
-                            })
-                            .collect();
-
-                        if filtered_edges.is_empty() {
-                            continue;
-                        }
-
-                        let min_edge_weight = filtered_edges
-                            .iter()
-                            .map(|&(_, weight)| weight)
-                            .min_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-                            .unwrap();
-
-                        let new_dist = dist[&v] + *min_edge_weight;
-                        if let std::collections::hash_map::Entry::Vacant(e) = dist.entry(w) {
-                            e.insert(new_dist);
-                            queue.push_back(w);
-                        }
-                    }
-                }
-            }
-
-            let total_dist: W = dist.values().fold(W::default(), |acc, &d| acc + d);
-            let reachable = dist.len().saturating_sub(1);
-            let total_dist_f64: f64 = total_dist.into();
-            let centrality = if total_dist_f64 > 0.0 && reachable > 0 {
-                reachable as f64 / total_dist_f64
-            } else {
-                0.0
-            };
-
-            closeness.insert(node, centrality);
-        }
-
-        Ok(closeness)
+        crate::core::Centrality::closeness_centrality(&self.of_edge_kinds(edge_types))
+            .map_err(CentralityError::from)
     }
 
     fn eigenvector_centrality(
@@ -564,55 +311,8 @@ where
         max_iter: usize,
         tolerance: f64,
     ) -> Result<HashMap<usize, f64>> {
-        let nodes: Vec<usize> = (0..self.nodes.len())
-            .filter(|&id| self.nodes.contains(id))
-            .collect();
-        let num_nodes = nodes.len();
-        let mut centrality: HashMap<usize, f64> = nodes.iter().map(|&n| (n, 1.0)).collect();
-
-        if num_nodes == 0 {
-            return Ok(centrality);
-        }
-
-        for _ in 0..max_iter {
-            let mut new_centrality = HashMap::new();
-            let mut max_diff: f64 = 1.0;
-
-            for &v in &nodes {
-                let mut score = 1.0;
-                if let Some(node) = self.nodes.get(v) {
-                    for &(w, ref edges) in &node.neighbors {
-                        let total_weight: f64 =
-                            edges.iter().map(|&(_, weight)| weight.into()).sum();
-                        score += total_weight * centrality[&w];
-                    }
-                }
-                new_centrality.insert(v, score);
-                max_diff = max_diff.max((score - centrality[&v]).abs());
-            }
-
-            let norm: f64 = new_centrality.values().map(|&v| v * v).sum::<f64>().sqrt();
-            if norm > 0.0 {
-                for v in new_centrality.values_mut() {
-                    *v /= norm;
-                }
-            }
-
-            centrality = new_centrality;
-
-            if max_diff < tolerance {
-                break;
-            }
-        }
-
-        let sum: f64 = centrality.values().sum();
-        if sum > 0.0 {
-            for v in centrality.values_mut() {
-                *v /= sum;
-            }
-        }
-
-        Ok(centrality)
+        crate::core::Centrality::eigenvector_centrality(self, max_iter, tolerance)
+            .map_err(CentralityError::from)
     }
 
     fn eigenvector_centrality_by_types(
@@ -621,67 +321,12 @@ where
         max_iter: usize,
         tolerance: f64,
     ) -> Result<HashMap<usize, f64>> {
-        let nodes: Vec<usize> = (0..self.nodes.len())
-            .filter(|&id| self.nodes.contains(id))
-            .collect();
-        let num_nodes = nodes.len();
-        let mut centrality: HashMap<usize, f64> = nodes.iter().map(|&n| (n, 1.0)).collect();
-
-        if num_nodes == 0 {
-            return Ok(centrality);
-        }
-
-        for _ in 0..max_iter {
-            let mut new_centrality = HashMap::new();
-            let mut max_diff: f64 = 1.0;
-
-            for &v in &nodes {
-                let mut score = 1.0;
-                if let Some(node) = self.nodes.get(v) {
-                    for &(w, ref edges) in &node.neighbors {
-                        // Filter edges by types
-                        let total_weight: f64 = edges
-                            .iter()
-                            .filter(|&&(edge_id, _)| {
-                                self.edges
-                                    .get(edge_id)
-                                    .map(|edge| {
-                                        edge_types.contains(&edge.data.as_string().as_str())
-                                    })
-                                    .ok_or(CentralityError::InvalidEdgeReference(edge_id))
-                                    .unwrap_or(false)
-                            })
-                            .map(|&(_, weight)| weight.into())
-                            .sum();
-                        score += total_weight * centrality[&w];
-                    }
-                }
-                new_centrality.insert(v, score);
-                max_diff = max_diff.max((score - centrality[&v]).abs());
-            }
-
-            let norm: f64 = new_centrality.values().map(|&v| v * v).sum::<f64>().sqrt();
-            if norm > 0.0 {
-                for v in new_centrality.values_mut() {
-                    *v /= norm;
-                }
-            }
-
-            centrality = new_centrality;
-
-            if max_diff < tolerance {
-                break;
-            }
-        }
-
-        let sum: f64 = centrality.values().sum();
-        if sum > 0.0 {
-            for v in centrality.values_mut() {
-                *v /= sum;
-            }
-        }
-
-        Ok(centrality)
+        crate::core::Centrality::eigenvector_centrality(
+            &self.of_edge_kinds(edge_types),
+            max_iter,
+            tolerance,
+        )
+        .map_err(CentralityError::from)
     }
 
     fn pagerank(
@@ -690,65 +335,8 @@ where
         max_iter: usize,
         tolerance: f64,
     ) -> Result<HashMap<usize, f64>> {
-        let nodes: Vec<usize> = (0..self.nodes.len())
-            .filter(|&id| self.nodes.contains(id))
-            .collect();
-        let num_nodes = nodes.len();
-        let mut pagerank: HashMap<usize, f64> =
-            nodes.iter().map(|&n| (n, 1.0 / num_nodes as f64)).collect();
-
-        if num_nodes == 0 {
-            return Ok(pagerank);
-        }
-
-        let mut out_weights: HashMap<usize, f64> = HashMap::new();
-        for &v in &nodes {
-            if let Some(node) = self.nodes.get(v) {
-                let total_weight: f64 = node
-                    .neighbors
-                    .iter()
-                    .map(|(_, edges)| edges.iter().map(|&(_, w)| w.into()).sum::<f64>())
-                    .sum();
-                out_weights.insert(v, total_weight);
-            } else {
-                out_weights.insert(v, 0.0);
-            }
-        }
-
-        for _ in 0..max_iter {
-            let mut new_pagerank = HashMap::new();
-            let mut diff = 0.0;
-
-            let teleport = (1.0 - damping) / num_nodes as f64;
-
-            for &v in &nodes {
-                let mut inbound = 0.0;
-                for &u in &nodes {
-                    if let Some(node) = self.nodes.get(u) {
-                        for &(w, ref edges) in &node.neighbors {
-                            if w == v {
-                                let total_weight: f64 =
-                                    edges.iter().map(|&(_, weight)| weight.into()).sum();
-                                let out_weight = out_weights[&u];
-                                if out_weight > 0.0 {
-                                    inbound += (total_weight / out_weight) * pagerank[&u];
-                                }
-                            }
-                        }
-                    }
-                }
-                let new_val = teleport + damping * inbound;
-                new_pagerank.insert(v, new_val);
-                diff += (new_val - pagerank[&v]).abs();
-            }
-
-            pagerank = new_pagerank;
-            if diff < tolerance {
-                break;
-            }
-        }
-
-        Ok(pagerank)
+        crate::core::Centrality::pagerank(self, damping, max_iter, tolerance)
+            .map_err(CentralityError::from)
     }
 
     fn pagerank_by_types(
@@ -758,90 +346,13 @@ where
         max_iter: usize,
         tolerance: f64,
     ) -> Result<HashMap<usize, f64>> {
-        let nodes: Vec<usize> = (0..self.nodes.len())
-            .filter(|&id| self.nodes.contains(id))
-            .collect();
-        let num_nodes = nodes.len();
-        let mut pagerank: HashMap<usize, f64> =
-            nodes.iter().map(|&n| (n, 1.0 / num_nodes as f64)).collect();
-
-        if num_nodes == 0 {
-            return Ok(pagerank);
-        }
-
-        let mut out_weights: HashMap<usize, f64> = HashMap::new();
-        for &v in &nodes {
-            if let Some(node) = self.nodes.get(v) {
-                let total_weight: f64 = node
-                    .neighbors
-                    .iter()
-                    .map(|(_, edges)| {
-                        edges
-                            .iter()
-                            .filter(|&&(edge_id, _)| {
-                                self.edges
-                                    .get(edge_id)
-                                    .map(|edge| {
-                                        edge_types.contains(&edge.data.as_string().as_str())
-                                    })
-                                    .ok_or(CentralityError::InvalidEdgeReference(edge_id))
-                                    .unwrap_or(false)
-                            })
-                            .map(|&(_, w)| w.into())
-                            .sum::<f64>()
-                    })
-                    .sum();
-                out_weights.insert(v, total_weight);
-            } else {
-                out_weights.insert(v, 0.0);
-            }
-        }
-
-        for _ in 0..max_iter {
-            let mut new_pagerank = HashMap::new();
-            let mut diff = 0.0;
-
-            let teleport = (1.0 - damping) / num_nodes as f64;
-
-            for &v in &nodes {
-                let mut inbound = 0.0;
-                for &u in &nodes {
-                    if let Some(node) = self.nodes.get(u) {
-                        for &(w, ref edges) in &node.neighbors {
-                            if w == v {
-                                let total_weight: f64 = edges
-                                    .iter()
-                                    .filter(|&&(edge_id, _)| {
-                                        self.edges
-                                            .get(edge_id)
-                                            .map(|edge| {
-                                                edge_types.contains(&edge.data.as_string().as_str())
-                                            })
-                                            .ok_or(CentralityError::InvalidEdgeReference(edge_id))
-                                            .unwrap_or(false)
-                                    })
-                                    .map(|&(_, weight)| weight.into())
-                                    .sum();
-                                let out_weight = out_weights[&u];
-                                if out_weight > 0.0 {
-                                    inbound += (total_weight / out_weight) * pagerank[&u];
-                                }
-                            }
-                        }
-                    }
-                }
-                let new_val = teleport + damping * inbound;
-                new_pagerank.insert(v, new_val);
-                diff += (new_val - pagerank[&v]).abs();
-            }
-
-            pagerank = new_pagerank;
-            if diff < tolerance {
-                break;
-            }
-        }
-
-        Ok(pagerank)
+        crate::core::Centrality::pagerank(
+            &self.of_edge_kinds(edge_types),
+            damping,
+            max_iter,
+            tolerance,
+        )
+        .map_err(CentralityError::from)
     }
 
     fn katz_centrality(
@@ -851,41 +362,8 @@ where
         max_iter: usize,
         tolerance: f64,
     ) -> Result<HashMap<usize, f64>> {
-        let nodes: Vec<usize> = (0..self.nodes.len())
-            .filter(|&id| self.nodes.contains(id))
-            .collect();
-        let num_nodes = nodes.len();
-        let mut centrality: HashMap<usize, f64> = nodes.iter().map(|&n| (n, beta)).collect();
-
-        if num_nodes == 0 {
-            return Ok(centrality);
-        }
-
-        for _ in 0..max_iter {
-            let mut new_centrality = HashMap::new();
-            let mut max_diff: f64 = 0.0;
-
-            for &v in &nodes {
-                let mut score = 0.0;
-                if let Some(node) = self.nodes.get(v) {
-                    for &(w, ref edges) in &node.neighbors {
-                        let total_weight: f64 =
-                            edges.iter().map(|&(_, weight)| weight.into()).sum();
-                        score += alpha * total_weight * centrality[&w];
-                    }
-                }
-                let new_val = score + beta;
-                new_centrality.insert(v, new_val);
-                max_diff = max_diff.max((new_val - centrality[&v]).abs());
-            }
-
-            centrality = new_centrality;
-            if max_diff < tolerance {
-                break;
-            }
-        }
-
-        Ok(centrality)
+        crate::core::Centrality::katz_centrality(self, alpha, beta, max_iter, tolerance)
+            .map_err(CentralityError::from)
     }
 
     fn katz_centrality_by_types(
@@ -896,57 +374,19 @@ where
         max_iter: usize,
         tolerance: f64,
     ) -> Result<HashMap<usize, f64>> {
-        let nodes: Vec<usize> = (0..self.nodes.len())
-            .filter(|&id| self.nodes.contains(id))
-            .collect();
-        let num_nodes = nodes.len();
-        let mut centrality: HashMap<usize, f64> = nodes.iter().map(|&n| (n, beta)).collect();
-
-        if num_nodes == 0 {
-            return Ok(centrality);
-        }
-
-        for _ in 0..max_iter {
-            let mut new_centrality = HashMap::new();
-            let mut max_diff: f64 = 0.0;
-
-            for &v in &nodes {
-                let mut score = 0.0;
-                if let Some(node) = self.nodes.get(v) {
-                    for &(w, ref edges) in &node.neighbors {
-                        // Filter edges by types
-                        let total_weight: f64 = edges
-                            .iter()
-                            .filter(|&&(edge_id, _)| {
-                                self.edges
-                                    .get(edge_id)
-                                    .map(|edge| {
-                                        edge_types.contains(&edge.data.as_string().as_str())
-                                    })
-                                    .ok_or(CentralityError::InvalidEdgeReference(edge_id))
-                                    .unwrap_or(false)
-                            })
-                            .map(|&(_, weight)| weight.into())
-                            .sum();
-                        score += alpha * total_weight * centrality[&w];
-                    }
-                }
-                let new_val = score + beta;
-                new_centrality.insert(v, new_val);
-                max_diff = max_diff.max((new_val - centrality[&v]).abs());
-            }
-
-            centrality = new_centrality;
-            if max_diff < tolerance {
-                break;
-            }
-        }
-
-        Ok(centrality)
+        crate::core::Centrality::katz_centrality(
+            &self.of_edge_kinds(edge_types),
+            alpha,
+            beta,
+            max_iter,
+            tolerance,
+        )
+        .map_err(CentralityError::from)
     }
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 #[cfg(feature = "hgraph")]
 mod tests {
     use super::*;

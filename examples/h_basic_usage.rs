@@ -16,7 +16,7 @@ use std::collections::HashMap;
 #[cfg(feature = "hgraph")]
 use xgraph::core::Bridges;
 #[cfg(feature = "hgraph")]
-use xgraph::hgraph::algorithms::h_centrality::HeteroCentrality;
+use xgraph::core::Centrality;
 #[cfg(feature = "hgraph")]
 use xgraph::core::Connectivity;
 #[cfg(feature = "hgraph")]
@@ -429,14 +429,16 @@ fn print_connectivity(graph: &mut HeterogeneousGraph<WeightType, City, Route>, n
 #[cfg(feature = "hgraph")]
 fn print_centrality(graph: &mut HeterogeneousGraph<WeightType, City, Route>) {
     println!("\nCentrality:");
-    match graph.degree_centrality() {
-        Ok(centrality) => {
-            println!("  Degree centrality:");
-            for (node, val) in centrality.iter() {
-                println!("    Node {}: {}", node, val);
-            }
-        }
-        Err(e) => println!("  Error computing degree centrality: {}", e),
+    println!("  Degree centrality:");
+    for (node, val) in graph.degree_centrality() {
+        println!("    Node {}: {}", node, val);
+    }
+
+    // The same measure over one kind of route, by filtering the view rather than calling a
+    // separate method.
+    println!("  Degree centrality over sea routes only:");
+    for (node, val) in graph.of_edge_kinds(&["sea"]).degree_centrality() {
+        println!("    Node {}: {}", node, val);
     }
 }
 

@@ -34,7 +34,7 @@
 
 use std::collections::HashMap;
 use xgraph::core::Bridges;
-use xgraph::centrality::Centrality;
+use xgraph::core::Centrality;
 use xgraph::core::Connectivity;
 use xgraph::graph::algorithms::leiden_clustering::{CommunityConfig, CommunityDetection};
 use xgraph::graph::algorithms::wiedemann_ford::DominatingSetFinder;
@@ -57,7 +57,7 @@ pub enum GraphAnalysisError {
     /// Indicates a failure in bridge detection.
     BridgeError(xgraph::core::TraversalError),
     /// Indicates a failure in centrality computation.
-    CentralityError(xgraph::centrality::CentralityError),
+    CentralityError(xgraph::core::CentralityError),
     /// Indicates a failure in connectivity analysis.
     ConnectivityError(xgraph::core::TraversalError),
     /// Indicates a failure in IO operations.
@@ -259,13 +259,20 @@ fn print_connectivity(
 /// - `Err(GraphAnalysisError)`: If centrality computation fails.
 fn print_centrality(graph: &mut Graph<WeightType, (), ()>) -> Result<(), GraphAnalysisError> {
     println!("\n[Centrality]");
-    let centrality = graph
-        .degree_centrality()
-        .map_err(GraphAnalysisError::CentralityError)?;
+    let centrality = graph.degree_centrality();
     println!("Degree centrality:");
     centrality
         .iter()
         .for_each(|(node, val)| println!("  Node {}: {}", node, val));
+
+    // Unifying the two implementations brought the iterative measures, previously only
+    // available on the heterogeneous graph, to this one as well.
+    let rank = graph
+        .pagerank(0.85, 100, 1e-9)
+        .map_err(GraphAnalysisError::CentralityError)?;
+    println!("PageRank:");
+    rank.iter()
+        .for_each(|(node, val)| println!("  Node {}: {:.4}", node, val));
     Ok(())
 }
 

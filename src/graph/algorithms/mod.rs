@@ -8,6 +8,7 @@ pub mod wiedemann_ford;
 
 #[allow(deprecated)]
 pub use bridges::Bridges;
+#[allow(deprecated)]
 pub use centrality::Centrality;
 #[allow(deprecated)]
 pub use connectivity::Connectivity;

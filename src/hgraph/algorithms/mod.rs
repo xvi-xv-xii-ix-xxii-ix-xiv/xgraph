@@ -8,6 +8,7 @@ pub mod h_wiedemann_ford;
 
 #[allow(deprecated)]
 pub use h_bridges::HeteroBridges;
+#[allow(deprecated)]
 pub use h_centrality::HeteroCentrality;
 #[allow(deprecated)]
 pub use h_connectivity::HeteroConnectivity;

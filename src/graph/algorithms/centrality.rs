@@ -26,8 +26,9 @@
 //! let closeness = graph.closeness_centrality().unwrap();
 //! ```
 
+use crate::core::CentralityError as CoreCentralityError;
 use crate::graph::graph::Graph;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::fmt::Debug;
 use std::hash::Hash;
 
@@ -55,6 +56,17 @@ impl std::fmt::Display for CentralityError {
 
 impl std::error::Error for CentralityError {}
 
+impl From<CoreCentralityError> for CentralityError {
+    fn from(error: CoreCentralityError) -> Self {
+        match error {
+            CoreCentralityError::InvalidNode(id) => CentralityError::InvalidNode(id),
+            // The homogeneous trait exposes no parameterised measure, so this arm is only
+            // reachable if one is added to it later.
+            CoreCentralityError::InvalidParameter { .. } => CentralityError::DistanceOverflow,
+        }
+    }
+}
+
 /// Trait for calculating centrality measures in graphs
 ///
 /// Provides methods to compute various centrality metrics with proper error handling.
@@ -77,6 +89,11 @@ impl std::error::Error for CentralityError {}
 /// let betweenness = social_graph.betweenness_centrality().unwrap();
 /// assert!(betweenness[&bob] > 0.9);
 /// ```
+#[deprecated(
+    since = "3.0.0",
+    note = "superseded by `xgraph::core::Centrality`, which is implemented for every graph \
+            view and adds eigenvector centrality, PageRank and Katz centrality"
+)]
 pub trait Centrality<W, N, E> {
     /// Calculates degree centrality for all nodes
     ///
@@ -110,6 +127,7 @@ pub trait Centrality<W, N, E> {
     fn closeness_centrality(&self) -> Result<HashMap<usize, f64>, CentralityError>;
 }
 
+#[allow(deprecated)]
 impl<W, N, E> Centrality<W, N, E> for Graph<W, N, E>
 where
     W: Copy + Default + PartialEq,
@@ -117,133 +135,20 @@ where
     E: Clone + Default + Debug,
 {
     fn degree_centrality(&self) -> Result<HashMap<usize, usize>, CentralityError> {
-        let mut centrality = HashMap::new();
-        for (id, node) in self.nodes.iter() {
-            centrality.insert(id, node.neighbors.len());
-        }
-        Ok(centrality)
+        Ok(crate::core::Centrality::degree_centrality(self))
     }
 
     fn betweenness_centrality(&self) -> Result<HashMap<usize, f64>, CentralityError> {
-        let nodes: Vec<usize> = self.all_nodes().map(|(id, _)| id).collect();
-        let num_nodes = nodes.len();
-        let mut betweenness = HashMap::new();
-
-        if num_nodes <= 1 {
-            return Ok(nodes.into_iter().map(|n| (n, 0.0)).collect());
-        }
-
-        // Node IDs may be sparse, so the per-source bookkeeping arrays are indexed by a
-        // contiguous position rather than by the (possibly large) node ID.
-        let index_of: HashMap<usize, usize> = nodes
-            .iter()
-            .enumerate()
-            .map(|(index, &id)| (id, index))
-            .collect();
-
-        for &s in &nodes {
-            let s_idx = index_of[&s];
-            let mut stack = Vec::new();
-            let mut pred: Vec<Vec<usize>> = vec![Vec::new(); num_nodes];
-            let mut sigma = vec![0.0; num_nodes];
-            let mut dist: Vec<Option<i32>> = vec![None; num_nodes];
-
-            sigma[s_idx] = 1.0;
-            dist[s_idx] = Some(0);
-
-            let mut queue = VecDeque::new();
-            queue.push_back(s);
-
-            while let Some(v) = queue.pop_front() {
-                let v_idx = index_of[&v];
-                stack.push(v);
-                let neighbors = self.nodes.get(v).ok_or(CentralityError::InvalidNode(v))?;
-                for &(w, _, _) in &neighbors.neighbors {
-                    let w_idx = *index_of.get(&w).ok_or(CentralityError::InvalidNode(w))?;
-                    if dist[w_idx].is_none() {
-                        dist[w_idx] = Some(
-                            dist[v_idx]
-                                .unwrap()
-                                .checked_add(1_i32)
-                                .ok_or(CentralityError::DistanceOverflow)?,
-                        );
-                        queue.push_back(w);
-                    }
-                    if dist[w_idx] == Some(dist[v_idx].unwrap() + 1) {
-                        sigma[w_idx] += sigma[v_idx];
-                        pred[w_idx].push(v_idx);
-                    }
-                }
-            }
-
-            let mut delta = vec![0.0; num_nodes];
-            while let Some(w) = stack.pop() {
-                let w_idx = index_of[&w];
-                for &v_idx in &pred[w_idx] {
-                    delta[v_idx] += (sigma[v_idx] / sigma[w_idx]) * (1.0 + delta[w_idx]);
-                }
-                if w != s {
-                    *betweenness.entry(w).or_insert(0.0) += delta[w_idx];
-                }
-            }
-        }
-
-        if !self.directed {
-            betweenness.values_mut().for_each(|v| *v /= 2.0);
-        }
-
-        let scale = if self.directed {
-            1.0 / ((num_nodes - 1) * (num_nodes - 2)) as f64
-        } else {
-            1.0 / ((num_nodes - 1) * (num_nodes - 2) / 2) as f64
-        };
-
-        betweenness.iter_mut().for_each(|(_, v)| *v *= scale);
-        Ok(betweenness)
+        crate::core::Centrality::betweenness_centrality(self).map_err(CentralityError::from)
     }
 
     fn closeness_centrality(&self) -> Result<HashMap<usize, f64>, CentralityError> {
-        let nodes: Vec<usize> = self.all_nodes().map(|(id, _)| id).collect();
-        let mut closeness = HashMap::new();
-
-        for &node in &nodes {
-            let mut dist = HashMap::new();
-            let mut queue = VecDeque::new();
-
-            dist.insert(node, 0_i32); // Specify type as i32
-            queue.push_back(node);
-
-            while let Some(v) = queue.pop_front() {
-                let neighbors = self.nodes.get(v).ok_or(CentralityError::InvalidNode(v))?;
-                for &(w, _, _) in &neighbors.neighbors {
-                    if !dist.contains_key(&w) {
-                        // Fixed: Specify i32 type for checked_add
-                        let new_dist = dist[&v]
-                            .checked_add(1_i32)
-                            .ok_or(CentralityError::DistanceOverflow)?;
-                        dist.insert(w, new_dist);
-                        queue.push_back(w);
-                    }
-                }
-            }
-
-            let total_dist: i32 = dist.values().sum();
-            let reachable = dist.len().saturating_sub(1);
-
-            let centrality = if total_dist > 0 && reachable > 0 {
-                reachable as f64 / total_dist as f64
-            } else {
-                0.0
-            };
-
-            closeness.insert(node, centrality);
-        }
-
-        Ok(closeness)
+        crate::core::Centrality::closeness_centrality(self).map_err(CentralityError::from)
     }
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::*;
     use float_cmp::approx_eq;
