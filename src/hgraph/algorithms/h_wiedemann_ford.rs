@@ -28,11 +28,13 @@ use std::hash::Hash;
 ///
 /// Represents errors that may occur during dominating set calculations, such as invalid edge references.
 #[cfg(feature = "hgraph")]
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum DominatingSetError {
     /// Indicates an edge referenced in the graph does not exist.
+    #[error("Invalid edge reference: edge ID {0} not found")]
     InvalidEdgeReference(usize),
     /// Indicates a node referenced in the graph does not exist.
+    #[error("Invalid node reference: node ID {0} not found")]
     InvalidNodeReference(usize),
 }
 
@@ -46,23 +48,6 @@ impl From<crate::core::TraversalError> for DominatingSetError {
         }
     }
 }
-
-#[cfg(feature = "hgraph")]
-impl std::fmt::Display for DominatingSetError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            DominatingSetError::InvalidNodeReference(id) => {
-                write!(f, "Invalid node reference: node ID {} not found", id)
-            }
-            DominatingSetError::InvalidEdgeReference(id) => {
-                write!(f, "Invalid edge reference: edge ID {} not found", id)
-            }
-        }
-    }
-}
-
-#[cfg(feature = "hgraph")]
-impl std::error::Error for DominatingSetError {}
 
 /// Result type alias for dominating set operations.
 ///

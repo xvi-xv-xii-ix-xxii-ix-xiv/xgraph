@@ -39,13 +39,16 @@ impl From<crate::core::CentralityError> for CentralityError {
 /// Error type for centrality computation failures.
 ///
 /// Represents errors that may occur during centrality calculations, such as referencing non-existent edges.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum CentralityError {
     /// Indicates an edge referenced in the graph does not exist.
+    #[error("Invalid edge reference: edge ID {0} not found")]
     InvalidEdgeReference(usize),
     /// Indicates a node referenced in the graph does not exist.
+    #[error("Invalid node reference: node ID {0} not found")]
     InvalidNodeReference(usize),
     /// Indicates a parameter outside the range the measure is defined for.
+    #[error("Parameter `{name}` is {value}, expected {expected}")]
     InvalidParameter {
         /// The parameter's name.
         name: &'static str,
@@ -55,26 +58,6 @@ pub enum CentralityError {
         expected: &'static str,
     },
 }
-
-impl std::fmt::Display for CentralityError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            CentralityError::InvalidNodeReference(id) => {
-                write!(f, "Invalid node reference: node ID {} not found", id)
-            }
-            CentralityError::InvalidParameter {
-                name,
-                value,
-                expected,
-            } => write!(f, "Parameter `{}` is {}, expected {}", name, value, expected),
-            CentralityError::InvalidEdgeReference(id) => {
-                write!(f, "Invalid edge reference: edge ID {} not found", id)
-            }
-        }
-    }
-}
-
-impl std::error::Error for CentralityError {}
 
 /// Result type alias for centrality computations.
 ///

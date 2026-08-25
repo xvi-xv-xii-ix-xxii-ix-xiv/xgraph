@@ -17,23 +17,12 @@ use std::hash::Hash;
 /// Error type for connectivity computation failures.
 ///
 /// Represents errors that may occur during connectivity analysis, such as referencing non-existent nodes.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum ConnectivityError {
     /// Indicates a node referenced in the graph does not exist.
+    #[error("Invalid node reference: node ID {0} not found")]
     InvalidNodeReference(usize),
 }
-
-impl std::fmt::Display for ConnectivityError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ConnectivityError::InvalidNodeReference(id) => {
-                write!(f, "Invalid node reference: node ID {} not found", id)
-            }
-        }
-    }
-}
-
-impl std::error::Error for ConnectivityError {}
 
 #[cfg(feature = "hgraph")]
 impl From<crate::core::TraversalError> for ConnectivityError {

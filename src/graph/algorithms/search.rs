@@ -36,23 +36,12 @@ use std::hash::Hash;
 /// Error type for search operation failures.
 ///
 /// Represents errors that may occur during graph search operations.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum SearchError {
     /// Indicates that a node referenced in the search does not exist in the graph.
+    #[error("Invalid node reference: node ID {0} not found")]
     InvalidNode(usize),
 }
-
-impl std::fmt::Display for SearchError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            SearchError::InvalidNode(id) => {
-                write!(f, "Invalid node reference: node ID {} not found", id)
-            }
-        }
-    }
-}
-
-impl std::error::Error for SearchError {}
 
 impl From<TraversalError> for SearchError {
     fn from(error: TraversalError) -> Self {

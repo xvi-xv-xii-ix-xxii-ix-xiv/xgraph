@@ -35,28 +35,15 @@ use std::fmt::Debug;
 use std::hash::Hash;
 
 /// Error type for connectivity analysis failures.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum ConnectivityError {
     /// Indicates an invalid node was encountered during computation.
+    #[error("Invalid node reference: node ID {0} not found")]
     InvalidNode(usize),
     /// Indicates an error during graph transposition.
+    #[error("Graph transposition failed: {0}")]
     TransposeError(String),
 }
-
-impl std::fmt::Display for ConnectivityError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ConnectivityError::InvalidNode(id) => {
-                write!(f, "Invalid node reference: node ID {} not found", id)
-            }
-            ConnectivityError::TransposeError(msg) => {
-                write!(f, "Graph transposition failed: {}", msg)
-            }
-        }
-    }
-}
-
-impl std::error::Error for ConnectivityError {}
 
 impl From<TraversalError> for ConnectivityError {
     fn from(error: TraversalError) -> Self {

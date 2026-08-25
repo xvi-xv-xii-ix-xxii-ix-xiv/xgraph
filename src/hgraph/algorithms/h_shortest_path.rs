@@ -32,14 +32,16 @@ use std::ops::Add;
 ///
 /// Represents errors that may occur during shortest path calculations, such as invalid node references.
 #[cfg(feature = "hgraph")]
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum ShortestPathError {
     /// Indicates a node referenced in the graph does not exist.
+    #[error("Invalid node reference: node ID {0} not found")]
     InvalidNodeReference(usize),
     /// Indicates an edge whose weight violates the algorithm's preconditions.
     ///
     /// Dijkstra requires non-negative weights that compare with themselves; a negative
     /// weight or a NaN is reported rather than producing a wrong distance map.
+    #[error("{0}")]
     UnusableWeight(crate::core::ShortestPathError),
 }
 
@@ -55,21 +57,6 @@ impl From<crate::core::ShortestPathError> for ShortestPathError {
         }
     }
 }
-
-#[cfg(feature = "hgraph")]
-impl std::fmt::Display for ShortestPathError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ShortestPathError::UnusableWeight(error) => write!(f, "{}", error),
-            ShortestPathError::InvalidNodeReference(id) => {
-                write!(f, "Invalid node reference: node ID {} not found", id)
-            }
-        }
-    }
-}
-
-#[cfg(feature = "hgraph")]
-impl std::error::Error for ShortestPathError {}
 
 /// Result type alias for shortest path operations.
 ///

@@ -56,23 +56,12 @@ use std::fmt::Debug;
 use std::hash::Hash;
 
 /// Error type for bridge detection failures.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum BridgeError {
     /// Indicates an invalid node was encountered during bridge detection.
+    #[error("Invalid node reference: node ID {0} not found")]
     InvalidNode(usize),
 }
-
-impl std::fmt::Display for BridgeError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            BridgeError::InvalidNode(id) => {
-                write!(f, "Invalid node reference: node ID {} not found", id)
-            }
-        }
-    }
-}
-
-impl std::error::Error for BridgeError {}
 
 impl From<TraversalError> for BridgeError {
     fn from(error: TraversalError) -> Self {

@@ -33,25 +33,12 @@ use std::hash::Hash;
 /// Represents errors that may occur during graph traversal or analysis, such as referencing
 /// invalid nodes.
 #[cfg(feature = "hgraph")]
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum SearchError {
     /// Indicates a node referenced in the graph does not exist.
+    #[error("Invalid node reference: node ID {0} not found")]
     InvalidNodeReference(usize),
 }
-
-#[cfg(feature = "hgraph")]
-impl std::fmt::Display for SearchError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            SearchError::InvalidNodeReference(id) => {
-                write!(f, "Invalid node reference: node ID {} not found", id)
-            }
-        }
-    }
-}
-
-#[cfg(feature = "hgraph")]
-impl std::error::Error for SearchError {}
 
 #[cfg(feature = "hgraph")]
 impl From<crate::core::TraversalError> for SearchError {

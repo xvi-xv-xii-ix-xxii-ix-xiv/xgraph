@@ -52,23 +52,12 @@ use std::hash::Hash;
 /// Error type for dominating set computation failures.
 ///
 /// Represents errors that may occur during the computation of a dominating set.
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, thiserror::Error)]
 pub enum DominatingSetError {
     /// Indicates that a neighbor node referenced in the graph does not exist.
+    #[error("Invalid neighbor node: node ID {0} not found")]
     InvalidNeighborNode(usize),
 }
-
-impl std::fmt::Display for DominatingSetError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            DominatingSetError::InvalidNeighborNode(id) => {
-                write!(f, "Invalid neighbor node: node ID {} not found", id)
-            }
-        }
-    }
-}
-
-impl std::error::Error for DominatingSetError {}
 
 impl From<crate::core::TraversalError> for DominatingSetError {
     fn from(error: crate::core::TraversalError) -> Self {

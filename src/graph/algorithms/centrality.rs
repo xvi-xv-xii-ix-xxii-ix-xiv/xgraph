@@ -33,28 +33,15 @@ use std::fmt::Debug;
 use std::hash::Hash;
 
 /// Error type for centrality computation failures.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum CentralityError {
     /// Indicates an invalid node was encountered during computation.
+    #[error("Invalid node reference: node ID {0} not found")]
     InvalidNode(usize),
     /// Indicates an overflow occurred during distance calculation.
+    #[error("Distance calculation overflowed")]
     DistanceOverflow,
 }
-
-impl std::fmt::Display for CentralityError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            CentralityError::InvalidNode(id) => {
-                write!(f, "Invalid node reference: node ID {} not found", id)
-            }
-            CentralityError::DistanceOverflow => {
-                write!(f, "Distance calculation overflowed")
-            }
-        }
-    }
-}
-
-impl std::error::Error for CentralityError {}
 
 impl From<CoreCentralityError> for CentralityError {
     fn from(error: CoreCentralityError) -> Self {
