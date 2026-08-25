@@ -3,44 +3,80 @@ name: CI
 on:
   push:
     branches: [main]
+    tags-ignore: ["**"] # tags are handled by release.yml
   pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch supersedes the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
+  # Fail the build on any warning, in dependencies of this workspace as well as here.
   RUSTFLAGS: -D warnings
+  RUSTDOCFLAGS: -D warnings
 
 jobs:
   test:
-    name: Test (${{ matrix.rust }})
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build everything
+        run: cargo build --all-features --all-targets
+      - name: Test
+        run: cargo test --all-features
+      # The examples exercise the API end to end and assert as they go, so running them is
+      # a test in its own right rather than a demonstration.
+      - name: Run the examples
+        run: |
+          cargo run --release --all-features --example basic_usage
+          cargo run --release --all-features --example h_basic_usage
+
+  features:
+    name: Feature combinations
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        # The pinned version is the MSRV declared in Cargo.toml; if the build breaks there,
-        # either the code or that declaration is wrong.
-        rust: [stable, "1.75.0"]
+        # Every combination a user can reasonably ask for. A crate whose feature flags are
+        # never built without each other has flags that only appear to work.
+        features:
+          - "--no-default-features"
+          - "--no-default-features --features graph"
+          - "--no-default-features --features hgraph"
+          - "--no-default-features --features graph,hgraph"
+          - "--no-default-features --features graph,community"
+          - "--features serde"
+          - "--features parallel"
+          - "--all-features"
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ matrix.rust }}
+      - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Build
-        run: cargo build --all-features --all-targets
-      - name: Test
-        run: cargo test --all-features
-      - name: Test without default features
-        run: cargo test --no-default-features
-      - name: Test with only the homogeneous graph
-        run: cargo test --no-default-features --features graph
-      - name: Test with only the heterogeneous graph
-        run: cargo test --no-default-features --features hgraph
-      - name: Test with serde
-        run: cargo test --features serde
-      - name: Test with parallel
-        run: cargo test --features parallel
-      - name: Test without community detection
-        run: cargo test --no-default-features --features graph,hgraph
+      - name: Test ${{ matrix.features }}
+        run: cargo test ${{ matrix.features }}
+
+  msrv:
+    name: MSRV (1.75)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.75.0
+      - uses: Swatinem/rust-cache@v2
+      # The library itself is what carries the MSRV promise. Dev-dependencies are not part
+      # of the published crate and raise their own minimums over time, so checking them
+      # here would make this job fail for reasons that do not affect any user.
+      - name: Check the library
+        run: cargo check --all-features --lib
 
   lint:
     name: Lint
@@ -56,9 +92,47 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-features --all-targets -- -D warnings
       - name: Documentation
+        # Builds the docs exactly as docs.rs will, so a broken intra-doc link is caught here
+        # rather than after publishing.
         run: cargo doc --all-features --no-deps
-        env:
-          RUSTDOCFLAGS: -D warnings
+
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Builds the crate from the packaged archive, which catches a file that is needed but
+      # excluded — a failure that otherwise only shows up once publishing is irreversible.
+      - name: Verify the published archive
+        run: cargo package --all-features
+      - name: List what would be published
+        run: cargo package --list --all-features
+
+  semver:
+    name: Semantic versioning
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Check the public API against the last release
+        uses: obi1kenobi/cargo-semver-checks-action@v2
+        with:
+          feature-group: all-features
+
+  audit:
+    name: Security advisories
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check dependencies against the advisory database
+        uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
 
   coverage:
     name: Coverage
@@ -66,13 +140,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
-      - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@cargo-llvm-cov
+      - uses: taiki-e/install-action@cargo-llvm-cov
       - name: Collect coverage
-        run: cargo llvm-cov --all-features --lcov --output-path lcov.info
-      - name: Upload
-        uses: actions/upload-artifact@v4
+        run: cargo llvm-cov --all-features --workspace --lcov --output-path lcov.info
+      - name: Summarise
+        run: cargo llvm-cov report --summary-only
+      - uses: actions/upload-artifact@v4
         with:
           name: coverage
           path: lcov.info

@@ -5,8 +5,8 @@ edition = "2021"
 # Checked in CI: GATs on the GraphView trait require 1.65, and let-else 1.65; 1.75 is
 # the floor the dependency tree actually builds on.
 rust-version = "1.75"
-authors = ["<xvi-xv-xii-ix-xxii-ix-xiv <xvi.xv.xii.ix.xxii.ix.xiv@gmail.com>"]
-description = "A comprehensive Rust library providing efficient graph algorithms for solving real-world problems in social network analysis, transportation optimization, recommendation systems, and more"
+authors = ["xvi-xv-xii-ix-xxii-ix-xiv <xvi.xv.xii.ix.xxii.ix.xiv@gmail.com>"]
+description = "Graph algorithms for Rust: shortest paths, centrality, connectivity, spanning trees and community detection, over directed, undirected and heterogeneous multigraphs"
 license = "MIT"
 repository = "https://github.com/xvi-xv-xii-ix-xxii-ix-xiv/xgraph"
 documentation = "https://docs.rs/xgraph"
@@ -14,7 +14,21 @@ homepage = "https://github.com/xvi-xv-xii-ix-xxii-ix-xiv/xgraph"
 readme = "README.md"
 keywords = ["heterogeneous", "multigraph", "graph", "dijkstra", "network"]
 categories = ["data-structures", "algorithms", "science"]
-exclude = ["/target", "/.git", "/fuzz", "/*.iml", "/*.lock", "/*.csv"]
+# Repository infrastructure is not library content: it is of no use to anyone depending on
+# the crate, and leaving it out keeps the published archive to what is actually needed to
+# build and understand it. Tests, benches and examples stay in, so `cargo package` verifies
+# they still compile against the packaged source.
+exclude = [
+    "/.github",
+    "/.gitignore",
+    "/.idea",
+    "/fuzz",
+    "/target",
+    "/RELEASE.md",
+    "*.csv",
+    "*.dot",
+    "*.iml",
+]
 
 [lib]
 name = "xgraph"
@@ -34,7 +48,7 @@ criterion = "0.5.1"  # For benchmarking
 proptest = "1"  # Property-based tests for graph invariants
 serde_json = "1"  # Round-trip tests for the serde feature
 tempfile = "3"  # Scratch files for the CSV round-trip tests
-float-cmp = "0.10"
+float-cmp = "0.10"  # Approximate comparisons in the centrality tests
 
 [features]
 default = ["graph", "hgraph", "community"]
@@ -51,31 +65,31 @@ serde = ["dep:serde", "slab/serde"]
 parallel = ["dep:rayon"]
 
 [[bench]]
-name = "xgraph_benchmarks_1"
+name = "adjacency_matrix"
 harness = false
 required-features = ["graph"]
 path = "benches/benchmark_adjacency_matrix.rs"
 
 [[bench]]
-name = "xgraph_benchmarks_2"
+name = "dijkstra"
 harness = false
 required-features = ["graph"]
 path = "benches/benchmark_dijkstra.rs"
 
 [[bench]]
-name = "xgraph_benchmarks_3"
+name = "graph_operations"
 harness = false
 required-features = ["graph"]
 path = "benches/benchmark_graph.rs"
 
 [[bench]]
-name = "xgraph_benchmarks_4"
+name = "large_graph"
 harness = false
 required-features = ["graph"]
 path = "benches/benchmark_large_graph.rs"
 
 [[bench]]
-name = "xgraph_benchmarks_5"
+name = "csr_projection"
 harness = false
 path = "benches/benchmark_csr.rs"
 required-features = ["graph"]

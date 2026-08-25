@@ -1,0 +1,38 @@
+name: Fuzz
+
+# The CSV loader is the one place the library consumes input it did not produce, so it is
+# the one place worth fuzzing. Running weekly rather than per-commit: a fuzzer finds things
+# by running for a long time, not by running often.
+on:
+  schedule:
+    - cron: "0 4 * * 1" # Mondays, 04:00 UTC
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: "Seconds to fuzz for"
+        required: false
+        default: "300"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fuzz:
+    name: CSV loader
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@cargo-fuzz
+      - name: Fuzz
+        run: |
+          cargo fuzz run csv_loader -- \
+            -max_total_time=${{ github.event.inputs.duration || 300 }}
+      # A crash is worth keeping: it is a reproducer for a bug that has not been fixed yet.
+      - name: Upload any crashes
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts/

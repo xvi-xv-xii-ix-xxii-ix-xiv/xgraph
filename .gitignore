@@ -1,0 +1,59 @@
+# ---------------------------------------------------------------------------
+# Build output
+# ---------------------------------------------------------------------------
+/target/
+**/*.rs.bk
+
+# cargo-fuzz keeps its build output, corpora and crash artefacts here. The fuzz
+# targets themselves are tracked; what the fuzzer generates is not.
+/fuzz/target/
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/Cargo.lock
+
+# Coverage output
+*.profraw
+*.profdata
+/lcov.info
+/coverage/
+
+# ---------------------------------------------------------------------------
+# Lockfile
+# ---------------------------------------------------------------------------
+# This is a library, so the lockfile has no effect on downstream builds and is
+# left out. Committing it would make this repository's own CI runs reproducible;
+# if that is wanted, delete this line and commit Cargo.lock.
+/Cargo.lock
+
+# ---------------------------------------------------------------------------
+# Files produced by running the crate
+# ---------------------------------------------------------------------------
+# The examples and some tests write graphs out. Tests and doctests use temporary
+# directories, but a manual `cargo run --example` writes here.
+/*.csv
+/*.dot
+/*.png
+/*.svg
+
+# ---------------------------------------------------------------------------
+# Editors, tooling and operating systems
+# ---------------------------------------------------------------------------
+.idea/
+*.iml
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Local assistant state
+.claude/
+
+# ---------------------------------------------------------------------------
+# Local notes and scratch work
+# ---------------------------------------------------------------------------
+COMMIT_MSG.txt
+/scratch/
+*.log
+*.tmp
+.env

@@ -1,0 +1,119 @@
+name: Release
+
+# Publishing is driven by a tag, so the released artefact is always tied to a commit that
+# exists in the history. Nothing publishes from a branch.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Verify everything without publishing"
+        type: boolean
+        required: false
+        default: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  RUSTDOCFLAGS: -D warnings
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Read the version from Cargo.toml
+        id: version
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Cargo.toml declares $version"
+
+      # A tag that disagrees with Cargo.toml would publish something other than what the tag
+      # names. Catching it here costs a minute; catching it afterwards is not possible,
+      # because a published version can never be replaced.
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          tag="${GITHUB_REF#refs/tags/v}"
+          declared="${{ steps.version.outputs.version }}"
+          if [ "$tag" != "$declared" ]; then
+            echo "::error::tag v$tag does not match Cargo.toml version $declared"
+            exit 1
+          fi
+
+      - name: Check the changelog mentions this version
+        run: |
+          declared="${{ steps.version.outputs.version }}"
+          if ! grep -q "^## $declared" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no section for $declared"
+            exit 1
+          fi
+
+      - name: Formatting
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --all-features --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --all-features
+      - name: Documentation
+        run: cargo doc --all-features --no-deps
+      - name: Verify the published archive
+        run: cargo package --all-features
+
+  publish:
+    name: Publish to crates.io
+    needs: verify
+    runs-on: ubuntu-latest
+    # A manual run defaults to a dry run; only a tag publishes for real.
+    if: startsWith(github.ref, 'refs/tags/') || inputs.dry_run == false
+    environment: crates-io
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Publish
+        run: cargo publish --all-features
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+  github-release:
+    name: GitHub release
+    needs: [verify, publish]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      # The release notes are the changelog section for this version, so the two can never
+      # drift apart.
+      - name: Extract this version's changelog section
+        run: |
+          python3 - <<'PY' > release-notes.md
+          import re, pathlib
+          version = "${{ needs.verify.outputs.version }}"
+          text = pathlib.Path("CHANGELOG.md").read_text()
+          match = re.search(
+              rf"^## {re.escape(version)}\b.*?(?=^## |\Z)", text, re.S | re.M
+          )
+          print(match.group(0).strip() if match else f"Release {version}")
+          PY
+
+      - name: Create the release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: release-notes.md
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
