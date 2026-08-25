@@ -516,10 +516,16 @@ where
         Ok(graph)
     }
 
-    /// Converts the graph to an adjacency matrix.
+    /// Converts the graph to a dense adjacency matrix.
     ///
-    /// # Returns
-    /// A 2D vector representing the adjacency matrix.
+    /// Rows and columns are indexed by the node's **position** in ascending node-ID order,
+    /// not by the node ID itself. The two coincide while IDs are contiguous, but after a
+    /// removal they diverge: sizing the matrix by the largest ID would make a graph holding
+    /// three nodes with IDs `0`, `1` and `1_000_000` allocate a matrix of a trillion cells.
+    /// Use [`to_adjacency_matrix_with_nodes`](Graph::to_adjacency_matrix_with_nodes) when the
+    /// mapping back to node IDs is needed.
+    ///
+    /// When parallel edges connect a pair of nodes, the last one added determines the cell.
     ///
     /// # Examples
     /// ```rust
@@ -535,19 +541,58 @@ where
     where
         W: Default + Copy,
     {
-        // The matrix is indexed by node ID. Because nodes are stored in a slab,
-        // IDs may be sparse after removals, so the matrix is sized by the largest
-        // ID present rather than by the node count to keep indexing valid.
-        let size = self.nodes.iter().map(|(id, _)| id + 1).max().unwrap_or(0);
+        self.to_adjacency_matrix_with_nodes().0
+    }
+
+    /// Converts the graph to a dense adjacency matrix along with its row ordering.
+    ///
+    /// The second element maps each matrix row (and column) to the node ID it stands for,
+    /// in ascending ID order.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use xgraph::graph::Graph;
+    /// let mut graph = Graph::<i32, &str, &str>::new(false);
+    /// let a = graph.add_node("A");
+    /// let b = graph.add_node("B");
+    /// let c = graph.add_node("C");
+    /// graph.add_edge(a, c, 7, "").unwrap();
+    /// graph.remove_node(b).unwrap();
+    ///
+    /// let (matrix, nodes) = graph.to_adjacency_matrix_with_nodes();
+    /// // Two surviving nodes give a 2x2 matrix, whatever their IDs happen to be.
+    /// assert_eq!(nodes, vec![a, c]);
+    /// assert_eq!(matrix.len(), 2);
+    /// assert_eq!(matrix[0][1], 7);
+    /// ```
+    pub fn to_adjacency_matrix_with_nodes(&self) -> (Vec<Vec<W>>, Vec<NodeId>)
+    where
+        W: Default + Copy,
+    {
+        // `Slab::iter` yields entries in ascending key order, so the row ordering is stable
+        // and reproducible across calls.
+        let order: Vec<NodeId> = self.nodes.iter().map(|(id, _)| id).collect();
+        let position: HashMap<NodeId, usize> = order
+            .iter()
+            .enumerate()
+            .map(|(index, &id)| (id, index))
+            .collect();
+
+        let size = order.len();
         let mut matrix = vec![vec![W::default(); size]; size];
 
         for (_, edge) in self.edges.iter() {
-            matrix[edge.from][edge.to] = edge.weight;
+            let (Some(&from), Some(&to)) = (position.get(&edge.from), position.get(&edge.to))
+            else {
+                continue;
+            };
+            matrix[from][to] = edge.weight;
             if !self.directed {
-                matrix[edge.to][edge.from] = edge.weight;
+                matrix[to][from] = edge.weight;
             }
         }
-        matrix
+
+        (matrix, order)
     }
 
     /// Sets an attribute on a node.
@@ -1143,5 +1188,33 @@ mod tests {
         assert!(graph.edges_between(a, b).is_empty());
         assert!(graph.get_neighbors(a).is_empty());
         assert!(graph.validate_graph());
+    }
+
+    #[test]
+    fn test_adjacency_matrix_is_sized_by_node_count() {
+        // Sizing by the largest node ID would try to allocate a 1_000_001-square matrix for
+        // these three nodes.
+        let mut graph = Graph::<i32, usize, ()>::new(false);
+        let a = graph.add_node(0);
+        let filler: Vec<_> = (1..1000).map(|i| graph.add_node(i)).collect();
+        let b = graph.add_node(1000);
+        graph.add_edge(a, b, 5, ()).unwrap();
+
+        for id in filler {
+            graph.remove_node(id).unwrap();
+        }
+
+        let (matrix, order) = graph.to_adjacency_matrix_with_nodes();
+        assert_eq!(order, vec![a, b]);
+        assert_eq!(matrix.len(), 2);
+        assert_eq!(matrix[0][1], 5);
+        assert_eq!(matrix[1][0], 5);
+    }
+
+    #[test]
+    fn test_adjacency_matrix_round_trip() {
+        let source = vec![vec![0, 2, 0], vec![2, 0, 3], vec![0, 3, 0]];
+        let graph = Graph::from_adjacency_matrix(&source, false, "n", ()).unwrap();
+        assert_eq!(graph.to_adjacency_matrix(), source);
     }
 }
