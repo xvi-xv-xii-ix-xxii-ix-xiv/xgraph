@@ -9,7 +9,6 @@ use crate::hgraph::h_graph::HeterogeneousGraph;
 use std::collections::{HashMap, HashSet};
 #[cfg(feature = "hgraph")]
 use std::fmt::Debug;
-#[cfg(feature = "hgraph")]
 
 #[cfg(feature = "hgraph")]
 #[derive(Debug)]
