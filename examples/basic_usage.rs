@@ -35,7 +35,7 @@
 use std::collections::HashMap;
 use xgraph::bridges::Bridges;
 use xgraph::centrality::Centrality;
-use xgraph::graph::algorithms::connectivity::Connectivity;
+use xgraph::core::Connectivity;
 use xgraph::graph::algorithms::leiden_clustering::{CommunityConfig, CommunityDetection};
 use xgraph::graph::algorithms::wiedemann_ford::DominatingSetFinder;
 use xgraph::graph::conversion::GraphConversion;
@@ -59,7 +59,7 @@ pub enum GraphAnalysisError {
     /// Indicates a failure in centrality computation.
     CentralityError(xgraph::centrality::CentralityError),
     /// Indicates a failure in connectivity analysis.
-    ConnectivityError(xgraph::connectivity::ConnectivityError),
+    ConnectivityError(xgraph::core::TraversalError),
     /// Indicates a failure in IO operations.
     IOError(std::io::Error),
     /// Indicates a failure in community detection.
@@ -367,25 +367,22 @@ fn print_connected_components(
 ) -> Result<(), GraphAnalysisError> {
     println!("\n[Connected Components]");
 
-    let components = if graph
-        .is_directed()
-        .map_err(GraphAnalysisError::ConnectivityError)?
-    {
+    let components = if xgraph::core::GraphView::is_directed(graph) {
         println!("Strongly connected components:");
         let scc = graph
-            .find_strongly_connected_components()
+            .strongly_connected_components()
             .map_err(GraphAnalysisError::ConnectivityError)?;
         println!("  Count: {}", scc.len());
 
         println!("Weakly connected components:");
         let wcc = graph
-            .find_weakly_connected_components()
+            .weakly_connected_components()
             .map_err(GraphAnalysisError::ConnectivityError)?;
         println!("  Count: {}", wcc.len());
         wcc
     } else {
         graph
-            .find_connected_components()
+            .connected_components()
             .map_err(GraphAnalysisError::ConnectivityError)?
     };
 
@@ -405,10 +402,7 @@ fn print_connected_components(
         .map_err(GraphAnalysisError::ConnectivityError)?;
     println!("Weakly connected: {}", is_weakly);
 
-    if graph
-        .is_directed()
-        .map_err(GraphAnalysisError::ConnectivityError)?
-    {
+    if xgraph::core::GraphView::is_directed(graph) {
         let is_strongly = graph
             .is_strongly_connected()
             .map_err(GraphAnalysisError::ConnectivityError)?;

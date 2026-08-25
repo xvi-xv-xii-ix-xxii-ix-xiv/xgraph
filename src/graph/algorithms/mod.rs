@@ -8,6 +8,7 @@ pub mod wiedemann_ford;
 
 pub use bridges::Bridges;
 pub use centrality::Centrality;
+#[allow(deprecated)]
 pub use connectivity::Connectivity;
 pub use leiden_clustering::CommunityDetection;
 #[allow(deprecated)]

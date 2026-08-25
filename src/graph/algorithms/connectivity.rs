@@ -29,8 +29,8 @@
 //! let is_strong = graph.is_strongly_connected().unwrap();
 //! ```
 
+use crate::core::algo::traversal::TraversalError;
 use crate::graph::graph::Graph;
-use std::collections::{HashSet, VecDeque};
 use std::fmt::Debug;
 use std::hash::Hash;
 
@@ -57,6 +57,14 @@ impl std::fmt::Display for ConnectivityError {
 }
 
 impl std::error::Error for ConnectivityError {}
+
+impl From<TraversalError> for ConnectivityError {
+    fn from(error: TraversalError) -> Self {
+        match error {
+            TraversalError::InvalidNode(id) => ConnectivityError::InvalidNode(id),
+        }
+    }
+}
 
 /// Trait for graph connectivity analysis.
 ///
@@ -86,6 +94,11 @@ impl std::error::Error for ConnectivityError {}
 /// let components = social_graph.find_connected_components().unwrap();
 /// assert_eq!(components.len(), 1);
 /// ```
+#[deprecated(
+    since = "3.0.0",
+    note = "superseded by `xgraph::core::Connectivity`, which is implemented for every \
+            graph view — including filtered ones — and carries no unused type parameters"
+)]
 pub trait Connectivity<W, N, E> {
     /// Finds weakly connected components using BFS.
     ///
@@ -165,6 +178,7 @@ pub trait Connectivity<W, N, E> {
     fn is_directed(&self) -> Result<bool, ConnectivityError>;
 }
 
+#[allow(deprecated)]
 impl<W, N, E> Connectivity<W, N, E> for Graph<W, N, E>
 where
     W: Copy + Default + PartialEq + Debug,
@@ -172,233 +186,28 @@ where
     E: Clone + Default + Debug,
 {
     fn find_weakly_connected_components(&self) -> Result<Vec<Vec<usize>>, ConnectivityError> {
-        let mut visited = HashSet::new();
-        let mut components = Vec::new();
-
-        // For directed graphs the traversal must also follow edges backwards. Building the
-        // predecessor map once keeps this O(V + E) instead of rescanning every edge per node.
-        let predecessors = if self.directed {
-            self.predecessors()
-        } else {
-            std::collections::HashMap::new()
-        };
-
-        for node in self.nodes.iter().map(|(id, _)| id) {
-            if !visited.contains(&node) {
-                let mut component = Vec::new();
-                let mut queue = VecDeque::new();
-                queue.push_back(node);
-                visited.insert(node);
-
-                while let Some(current) = queue.pop_front() {
-                    component.push(current);
-
-                    let node_data = self
-                        .nodes
-                        .get(current)
-                        .ok_or(ConnectivityError::InvalidNode(current))?;
-                    let mut neighbors = node_data
-                        .neighbors
-                        .iter()
-                        .map(|&(n, _, _)| n)
-                        .collect::<Vec<_>>();
-
-                    if let Some(preds) = predecessors.get(&current) {
-                        neighbors.extend(preds.iter().copied());
-                    }
-
-                    for neighbor in neighbors {
-                        if !visited.contains(&neighbor) {
-                            if !self.nodes.contains(neighbor) {
-                                return Err(ConnectivityError::InvalidNode(neighbor));
-                            }
-                            visited.insert(neighbor);
-                            queue.push_back(neighbor);
-                        }
-                    }
-                }
-                components.push(component);
-            }
-        }
-        Ok(components)
+        crate::core::Connectivity::weakly_connected_components(self).map_err(ConnectivityError::from)
     }
 
     fn find_strongly_connected_components(&self) -> Result<Vec<Vec<usize>>, ConnectivityError> {
-        let mut visited = HashSet::new();
-        let mut order = Vec::with_capacity(self.nodes.len());
-
-        for node in self.nodes.iter().map(|(id, _)| id) {
-            if !visited.contains(&node) {
-                self.dfs_order(node, &mut visited, &mut order)?;
-            }
-        }
-
-        // Second phase traverses edges in reverse. Using a predecessor map avoids
-        // materializing a transposed graph (which would also renumber sparse node IDs).
-        let predecessors = self.predecessors();
-        let mut visited = HashSet::new();
-        let mut components = Vec::new();
-
-        for &node in order.iter().rev() {
-            if !visited.contains(&node) {
-                let mut component = Vec::new();
-                self.dfs_collect_reverse(node, &predecessors, &mut visited, &mut component);
-                component.sort();
-                components.push(component);
-            }
-        }
-
-        Ok(components)
+        crate::core::Connectivity::strongly_connected_components(self).map_err(ConnectivityError::from)
     }
 
     fn is_weakly_connected(&self) -> Result<bool, ConnectivityError> {
-        let components = self.find_weakly_connected_components()?;
-        Ok(components.len() == 1)
+        crate::core::Connectivity::is_weakly_connected(self).map_err(ConnectivityError::from)
     }
 
     fn is_strongly_connected(&self) -> Result<bool, ConnectivityError> {
-        if self.nodes.is_empty() {
-            return Ok(true);
-        }
-
-        let start_node = self.nodes.iter().next().unwrap().0;
-        self.strong_connectivity_check(start_node)
+        crate::core::Connectivity::is_strongly_connected(self).map_err(ConnectivityError::from)
     }
 
     fn is_directed(&self) -> Result<bool, ConnectivityError> {
-        Ok(self.directed)
-    }
-}
-
-impl<W, N, E> Graph<W, N, E>
-where
-    W: Copy + Default + PartialEq + Debug,
-    N: Clone + Eq + Hash + Debug,
-    E: Clone + Default + Debug,
-{
-    /// Performs DFS to determine the finish order of nodes for Kosaraju's algorithm.
-    fn dfs_order(
-        &self,
-        node: usize,
-        visited: &mut HashSet<usize>,
-        order: &mut Vec<usize>,
-    ) -> Result<(), ConnectivityError> {
-        // Kosaraju needs the post-order finish sequence, so each frame is revisited once its
-        // adjacency list is exhausted. An explicit stack keeps deep graphs from overflowing
-        // the thread stack.
-        let mut stack: Vec<(usize, usize)> = vec![(node, 0)];
-        visited.insert(node);
-
-        while let Some(&(current, index)) = stack.last() {
-            let neighbors = &self
-                .nodes
-                .get(current)
-                .ok_or(ConnectivityError::InvalidNode(current))?
-                .neighbors;
-
-            if index < neighbors.len() {
-                let neighbor = neighbors[index].0;
-                stack
-                    .last_mut()
-                    .expect("the frame was observed above")
-                    .1 += 1;
-                if visited.insert(neighbor) {
-                    stack.push((neighbor, 0));
-                }
-            } else {
-                order.push(current);
-                stack.pop();
-            }
-        }
-        Ok(())
-    }
-
-    /// Performs DFS to collect nodes of a strongly connected component.
-    fn dfs_collect(
-        &self,
-        node: usize,
-        visited: &mut HashSet<usize>,
-        component: &mut Vec<usize>,
-    ) -> Result<(), ConnectivityError> {
-        // Iterative traversal: only membership of the component matters here, not the order
-        // in which its nodes are discovered.
-        let mut stack = vec![node];
-        visited.insert(node);
-
-        while let Some(current) = stack.pop() {
-            component.push(current);
-            let neighbors = &self
-                .nodes
-                .get(current)
-                .ok_or(ConnectivityError::InvalidNode(current))?
-                .neighbors;
-            for &(neighbor, _, _) in neighbors {
-                if visited.insert(neighbor) {
-                    stack.push(neighbor);
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Checks strong connectivity starting from a given node.
-    fn strong_connectivity_check(&self, start: usize) -> Result<bool, ConnectivityError> {
-        let mut forward_visited = HashSet::new();
-        self.dfs_collect(start, &mut forward_visited, &mut vec![])?;
-
-        if forward_visited.len() != self.nodes.len() {
-            return Ok(false);
-        }
-
-        let predecessors = self.predecessors();
-        let mut backward_visited = HashSet::new();
-        self.dfs_collect_reverse(start, &predecessors, &mut backward_visited, &mut vec![]);
-
-        Ok(backward_visited.len() == self.nodes.len())
-    }
-
-    /// Builds a map from each node to the nodes that have an edge pointing to it.
-    ///
-    /// The map includes an empty entry for every node so that isolated nodes are represented.
-    fn predecessors(&self) -> std::collections::HashMap<usize, Vec<usize>> {
-        let mut predecessors: std::collections::HashMap<usize, Vec<usize>> =
-            std::collections::HashMap::new();
-        for (id, _) in self.nodes.iter() {
-            predecessors.entry(id).or_default();
-        }
-        for (_, edge) in self.edges.iter() {
-            predecessors.entry(edge.to).or_default().push(edge.from);
-        }
-        predecessors
-    }
-
-    /// Performs DFS over reversed edges (using a precomputed predecessor map) to collect a
-    /// strongly connected component without building a transposed graph.
-    fn dfs_collect_reverse(
-        &self,
-        node: usize,
-        predecessors: &std::collections::HashMap<usize, Vec<usize>>,
-        visited: &mut HashSet<usize>,
-        component: &mut Vec<usize>,
-    ) {
-        let mut stack = vec![node];
-        while let Some(current) = stack.pop() {
-            if !visited.insert(current) {
-                continue;
-            }
-            component.push(current);
-            if let Some(preds) = predecessors.get(&current) {
-                for &pred in preds {
-                    if !visited.contains(&pred) {
-                        stack.push(pred);
-                    }
-                }
-            }
-        }
+        Ok(crate::core::GraphView::is_directed(self))
     }
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::*;
 

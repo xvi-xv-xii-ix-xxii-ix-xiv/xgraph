@@ -18,7 +18,7 @@ use xgraph::hgraph::algorithms::h_bridges::HeteroBridges;
 #[cfg(feature = "hgraph")]
 use xgraph::hgraph::algorithms::h_centrality::HeteroCentrality;
 #[cfg(feature = "hgraph")]
-use xgraph::hgraph::algorithms::h_connectivity::HeteroConnectivity;
+use xgraph::core::Connectivity;
 #[cfg(feature = "hgraph")]
 use xgraph::hgraph::algorithms::h_leiden_clustering::{CommunityConfig, HeteroCommunityDetection};
 #[cfg(feature = "hgraph")]
@@ -529,9 +529,9 @@ fn print_bridges(graph: &mut HeterogeneousGraph<WeightType, City, Route>) {
 fn print_connected_components(graph: &mut HeterogeneousGraph<WeightType, City, Route>) {
     println!("\nConnected Components:");
 
-    let components = if graph.is_directed() {
+    let components = if xgraph::core::GraphView::is_directed(graph) {
         println!("  Strongly connected components:");
-        match graph.find_strongly_connected_components() {
+        match graph.strongly_connected_components() {
             Ok(scc) => {
                 println!("    Count: {}", scc.len());
                 scc
@@ -543,7 +543,7 @@ fn print_connected_components(graph: &mut HeterogeneousGraph<WeightType, City, R
         };
 
         println!("  Weakly connected components:");
-        match graph.find_weakly_connected_components() {
+        match graph.weakly_connected_components() {
             Ok(wcc) => {
                 println!("    Count: {}", wcc.len());
                 wcc
@@ -554,7 +554,7 @@ fn print_connected_components(graph: &mut HeterogeneousGraph<WeightType, City, R
             }
         }
     } else {
-        match graph.find_connected_components() {
+        match graph.connected_components() {
             Ok(components) => components,
             Err(e) => {
                 println!("    Error: {}", e);
@@ -577,7 +577,7 @@ fn print_connected_components(graph: &mut HeterogeneousGraph<WeightType, City, R
         "    Weakly connected: {}",
         graph.is_weakly_connected().unwrap_or(false)
     );
-    if graph.is_directed() {
+    if xgraph::core::GraphView::is_directed(graph) {
         println!(
             "    Strongly connected: {}",
             graph.is_strongly_connected().unwrap_or(false)

@@ -8,7 +8,7 @@
 #[cfg(feature = "hgraph")]
 use crate::hgraph::h_graph::HeterogeneousGraph;
 #[cfg(feature = "hgraph")]
-use std::collections::{HashSet, VecDeque};
+
 #[cfg(feature = "hgraph")]
 use std::fmt::Debug;
 #[cfg(feature = "hgraph")]
@@ -37,6 +37,15 @@ impl std::fmt::Display for ConnectivityError {
 
 impl std::error::Error for ConnectivityError {}
 
+#[cfg(feature = "hgraph")]
+impl From<crate::core::TraversalError> for ConnectivityError {
+    fn from(error: crate::core::TraversalError) -> Self {
+        match error {
+            crate::core::TraversalError::InvalidNode(id) => ConnectivityError::InvalidNodeReference(id),
+        }
+    }
+}
+
 /// Result type alias for connectivity computations.
 ///
 /// Wraps the result of connectivity calculations, allowing for error handling.
@@ -51,6 +60,11 @@ pub type Result<T> = std::result::Result<T, ConnectivityError>;
 /// considering all edges and another filtered by edge types. All methods return a `Result` to handle
 /// potential errors gracefully instead of panicking.
 #[cfg(feature = "hgraph")]
+#[deprecated(
+    since = "3.0.0",
+    note = "superseded by `xgraph::core::Connectivity`; the `*_by_types` variants become \
+            `graph.of_edge_data(&[..])` followed by the ordinary method"
+)]
 pub trait HeteroConnectivity<W, N, E> {
     /// Finds weakly connected components in the graph.
     ///
@@ -205,293 +219,70 @@ pub trait HeteroConnectivity<W, N, E> {
 }
 
 #[cfg(feature = "hgraph")]
+#[cfg(feature = "hgraph")]
+#[allow(deprecated)]
 impl<W, N, E> HeteroConnectivity<W, N, E> for HeterogeneousGraph<W, N, E>
 where
     W: Copy + Default + PartialEq + Debug,
     N: Clone + Eq + Hash + Debug + crate::hgraph::h_node::NodeType,
-    E: Clone + Default + Debug + crate::hgraph::h_edge::EdgeType + PartialEq,
+    E: Clone + Default + Debug + PartialEq + crate::hgraph::h_edge::EdgeType,
 {
     fn find_weakly_connected_components(&self) -> Result<Vec<Vec<usize>>> {
-        self.find_weakly_connected_components_by_types(&[])
+        crate::core::Connectivity::weakly_connected_components(self)
+            .map_err(ConnectivityError::from)
     }
 
     fn find_strongly_connected_components(&self) -> Result<Vec<Vec<usize>>> {
-        self.find_strongly_connected_components_by_types(&[])
+        crate::core::Connectivity::strongly_connected_components(self)
+            .map_err(ConnectivityError::from)
     }
 
     fn is_weakly_connected(&self) -> Result<bool> {
-        Ok(self.find_weakly_connected_components()?.len() <= 1)
+        crate::core::Connectivity::is_weakly_connected(self).map_err(ConnectivityError::from)
     }
 
     fn is_strongly_connected(&self) -> Result<bool> {
-        if self.nodes.is_empty() {
-            return Ok(true);
-        }
-        let start_node = self.nodes.iter().next().unwrap().0;
-        Ok(self.strong_connectivity_check_by_types(start_node, &[]))
+        crate::core::Connectivity::is_strongly_connected(self).map_err(ConnectivityError::from)
     }
 
     fn find_weakly_connected_components_by_types(
         &self,
         allowed_edge_types: &[E],
     ) -> Result<Vec<Vec<usize>>> {
-        let mut visited = HashSet::new();
-        let mut components = Vec::new();
-
-        for node in self.nodes.iter().map(|(id, _)| id) {
-            if !visited.contains(&node) {
-                let mut component = Vec::new();
-                let mut queue = VecDeque::new();
-                queue.push_back(node);
-                visited.insert(node);
-
-                while let Some(current) = queue.pop_front() {
-                    component.push(current);
-
-                    let mut neighbors = self
-                        .get_neighbors_by_types(current, allowed_edge_types)
-                        .into_iter()
-                        .map(|(n, _)| n)
-                        .collect::<HashSet<_>>();
-
-                    if self.is_directed() {
-                        neighbors
-                            .extend(self.get_predecessors_by_types(current, allowed_edge_types));
-                    }
-
-                    for neighbor in neighbors {
-                        if !self.nodes.contains(neighbor) {
-                            return Err(ConnectivityError::InvalidNodeReference(neighbor));
-                        }
-                        if !visited.contains(&neighbor) {
-                            visited.insert(neighbor);
-                            queue.push_back(neighbor);
-                        }
-                    }
-                }
-                components.push(component);
-            }
-        }
-        Ok(components)
+        crate::core::Connectivity::weakly_connected_components(
+            &self.of_edge_data(allowed_edge_types),
+        )
+        .map_err(ConnectivityError::from)
     }
 
     fn find_strongly_connected_components_by_types(
         &self,
         allowed_edge_types: &[E],
     ) -> Result<Vec<Vec<usize>>> {
-        let mut visited = HashSet::new();
-        let mut order = Vec::with_capacity(self.nodes.len());
-
-        for node in self.nodes.iter().map(|(id, _)| id) {
-            if !visited.contains(&node) {
-                self.dfs_order_by_types(node, allowed_edge_types, &mut visited, &mut order);
-            }
-        }
-
-        let transposed = self.transpose_by_types(allowed_edge_types);
-        let mut visited = HashSet::new();
-        let mut components = Vec::new();
-
-        for &node in order.iter().rev() {
-            if !self.nodes.contains(node) {
-                return Err(ConnectivityError::InvalidNodeReference(node));
-            }
-            if !visited.contains(&node) {
-                let mut component = Vec::new();
-                transposed.dfs_collect_by_types(
-                    node,
-                    allowed_edge_types,
-                    &mut visited,
-                    &mut component,
-                );
-                component.sort();
-                components.push(component);
-            }
-        }
-        Ok(components)
+        crate::core::Connectivity::strongly_connected_components(
+            &self.of_edge_data(allowed_edge_types),
+        )
+        .map_err(ConnectivityError::from)
     }
 
     fn is_weakly_connected_by_types(&self, allowed_edge_types: &[E]) -> Result<bool> {
-        Ok(self
-            .find_weakly_connected_components_by_types(allowed_edge_types)?
-            .len()
-            <= 1)
+        crate::core::Connectivity::is_weakly_connected(&self.of_edge_data(allowed_edge_types))
+            .map_err(ConnectivityError::from)
     }
 
     fn is_strongly_connected_by_types(&self, allowed_edge_types: &[E]) -> Result<bool> {
-        if self.nodes.is_empty() {
-            return Ok(true);
-        }
-        let start_node = self.nodes.iter().next().unwrap().0;
-        Ok(self.strong_connectivity_check_by_types(start_node, allowed_edge_types))
+        crate::core::Connectivity::is_strongly_connected(&self.of_edge_data(allowed_edge_types))
+            .map_err(ConnectivityError::from)
     }
 
     fn is_directed(&self) -> bool {
-        self.directed
-    }
-}
-
-#[cfg(feature = "hgraph")]
-impl<W, N, E> HeterogeneousGraph<W, N, E>
-where
-    W: Copy + Default + PartialEq + Debug,
-    N: Clone + Eq + Hash + Debug + crate::hgraph::h_node::NodeType,
-    E: Clone + Default + Debug + crate::hgraph::h_edge::EdgeType + PartialEq,
-{
-    /// Performs a depth-first search to determine the order of nodes for strongly connected components.
-    ///
-    /// # Arguments
-    /// * `node` - The starting node ID.
-    /// * `allowed_edge_types` - A slice of edge types to filter edges by.
-    /// * `visited` - A set tracking visited nodes.
-    /// * `order` - A vector storing the DFS finish order.
-    fn dfs_order_by_types(
-        &self,
-        node: usize,
-        allowed_edge_types: &[E],
-        visited: &mut HashSet<usize>,
-        order: &mut Vec<usize>,
-    ) {
-        visited.insert(node);
-        for (neighbor, _edge) in self.get_neighbors_by_types(node, allowed_edge_types) {
-            if !visited.contains(&neighbor) {
-                self.dfs_order_by_types(neighbor, allowed_edge_types, visited, order);
-            }
-        }
-        order.push(node);
-    }
-
-    /// Collects nodes during a depth-first search for strongly connected components.
-    ///
-    /// # Arguments
-    /// * `node` - The starting node ID.
-    /// * `allowed_edge_types` - A slice of edge types to filter edges by.
-    /// * `visited` - A set tracking visited nodes.
-    /// * `component` - A vector collecting nodes in the current component.
-    fn dfs_collect_by_types(
-        &self,
-        node: usize,
-        allowed_edge_types: &[E],
-        visited: &mut HashSet<usize>,
-        component: &mut Vec<usize>,
-    ) {
-        visited.insert(node);
-        component.push(node);
-        for (neighbor, _) in self.get_neighbors_by_types(node, allowed_edge_types) {
-            if !visited.contains(&neighbor) {
-                self.dfs_collect_by_types(neighbor, allowed_edge_types, visited, component);
-            }
-        }
-    }
-
-    /// Checks strong connectivity from a starting node by verifying reachability in both directions.
-    ///
-    /// # Arguments
-    /// * `start` - The starting node ID.
-    /// * `allowed_edge_types` - A slice of edge types to filter edges by.
-    ///
-    /// # Returns
-    /// `true` if the graph is strongly connected from the start node, `false` otherwise.
-    fn strong_connectivity_check_by_types(&self, start: usize, allowed_edge_types: &[E]) -> bool {
-        let mut forward_visited = HashSet::new();
-        self.dfs_collect_by_types(start, allowed_edge_types, &mut forward_visited, &mut vec![]);
-
-        if forward_visited.len() != self.nodes.len() {
-            return false;
-        }
-
-        let transposed = self.transpose_by_types(allowed_edge_types);
-        let mut backward_visited = HashSet::new();
-        transposed.dfs_collect_by_types(
-            start,
-            allowed_edge_types,
-            &mut backward_visited,
-            &mut vec![],
-        );
-
-        backward_visited.len() == self.nodes.len()
-    }
-
-    /// Retrieves neighbors of a node, filtered by edge types.
-    ///
-    /// # Arguments
-    /// * `node` - The node ID whose neighbors to retrieve.
-    /// * `allowed_edge_types` - A slice of edge types to filter edges by. If empty, all edges are included.
-    ///
-    /// # Returns
-    /// A vector of tuples containing neighbor IDs and edge data references.
-    fn get_neighbors_by_types(&self, node: usize, allowed_edge_types: &[E]) -> Vec<(usize, &E)> {
-        self.edges
-            .iter()
-            .filter(|(_, e)| {
-                e.from == node
-                    && (allowed_edge_types.is_empty() || allowed_edge_types.contains(&e.data))
-            })
-            .map(|(_, e)| (e.to, &e.data))
-            .collect()
-    }
-
-    /// Retrieves predecessors of a node, filtered by edge types.
-    ///
-    /// # Arguments
-    /// * `node` - The node ID whose predecessors to retrieve.
-    /// * `allowed_edge_types` - A slice of edge types to filter edges by. If empty, all edges are included.
-    ///
-    /// # Returns
-    /// A vector of predecessor node IDs.
-    fn get_predecessors_by_types(&self, node: usize, allowed_edge_types: &[E]) -> Vec<usize> {
-        self.edges
-            .iter()
-            .filter(|(_, e)| {
-                e.to == node
-                    && (allowed_edge_types.is_empty() || allowed_edge_types.contains(&e.data))
-            })
-            .map(|(_, e)| e.from)
-            .collect()
-    }
-
-    /// Creates a transposed version of the graph, filtered by edge types.
-    ///
-    /// In the transposed graph, edge directions are reversed.
-    ///
-    /// # Arguments
-    /// * `allowed_edge_types` - A slice of edge types to filter edges by. If empty, all edges are included.
-    ///
-    /// # Returns
-    /// A new `HeterogeneousGraph` with reversed edges.
-    fn transpose_by_types(&self, allowed_edge_types: &[E]) -> Self {
-        let mut transposed = HeterogeneousGraph::new(self.directed);
-
-        let mut node_map = std::collections::HashMap::new();
-        for (id, node) in self.nodes.iter() {
-            let new_id = transposed.add_node(node.data.clone());
-            node_map.insert(id, new_id);
-            for (key, value) in &node.attributes {
-                // The node was just added, so its ID is necessarily valid.
-                let _ = transposed.set_node_attribute(new_id, key.clone(), value.clone());
-            }
-        }
-
-        for (_edge_id, edge) in self.edges.iter() {
-            if allowed_edge_types.is_empty() || allowed_edge_types.contains(&edge.data) {
-                let new_from = *node_map.get(&edge.to).unwrap();
-                let new_to = *node_map.get(&edge.from).unwrap();
-                let new_edge_id = transposed
-                    .add_edge(new_from, new_to, edge.weight, edge.data.clone())
-                    .expect("Invalid edge in transpose");
-
-                for (key, value) in &edge.attributes {
-                    let _ = transposed.set_edge_attribute(new_edge_id, key.clone(), value.clone());
-                }
-            }
-        }
-
-        transposed
+        crate::core::GraphView::is_directed(self)
     }
 }
 
 #[cfg(test)]
 #[cfg(feature = "hgraph")]
+#[allow(deprecated)]
 mod tests {
     use super::*;
     use crate::hgraph::h_edge::EdgeType;

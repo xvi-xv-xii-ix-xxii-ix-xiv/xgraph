@@ -155,6 +155,24 @@ where
         })
     }
 
+    /// A view restricted to edges whose data equals one of `allowed`.
+    ///
+    /// An empty `allowed` slice admits every edge, matching how the `*_by_types` methods
+    /// this replaces treated an empty filter.
+    pub fn of_edge_data<'a>(
+        &'a self,
+        allowed: &'a [E],
+    ) -> EdgeFiltered<&'a Self, impl Fn(EdgeId) -> bool + 'a>
+    where
+        E: PartialEq,
+    {
+        EdgeFiltered::new(self, move |edge| {
+            self.edges
+                .get(edge)
+                .is_some_and(|e| allowed.is_empty() || allowed.contains(&e.data))
+        })
+    }
+
     /// A view restricted to the edges `predicate` accepts.
     ///
     /// The predicate sees the whole edge, so it can filter on weight, data or attributes,
