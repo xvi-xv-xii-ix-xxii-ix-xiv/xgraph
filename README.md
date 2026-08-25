@@ -588,9 +588,6 @@ cargo doc --all-features --open
 cargo run --example basic_usage    # homogeneous graph, end to end
 cargo run --example h_basic_usage  # heterogeneous multigraph: Viking trade routes
 ```
-
-The release process is documented in [RELEASE.md](RELEASE.md).
-
 ---
 
 ## License
