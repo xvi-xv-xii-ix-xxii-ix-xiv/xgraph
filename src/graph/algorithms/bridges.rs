@@ -49,7 +49,7 @@
 //! assert!(bridges.is_empty());
 //! ```
 
-use crate::graph::graph::Graph;
+use crate::graph::graph::{EdgeId, Graph};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -186,33 +186,78 @@ where
     }
 
     fn bridge_dfs(&self, node: usize, context: &mut BridgeContext) -> Result<(), BridgeError> {
+        if !self.nodes.contains(node) {
+            return Err(BridgeError::InvalidNode(node));
+        }
+
+        // Tarjan's algorithm, driven by an explicit stack rather than the call stack, so the
+        // depth of the graph cannot overflow the thread stack. Each frame records the node,
+        // how far its adjacency list has been consumed, and the edge the search arrived on.
+        let mut stack: Vec<(usize, usize, Option<EdgeId>)> = Vec::new();
+
         context.time += 1;
         context.disc.insert(node, context.time);
         context.low.insert(node, context.time);
         context.visited.insert(node);
+        stack.push((node, 0, None));
 
-        // Check if node exists and get its neighbors
-        let neighbors = self.nodes.get(node).ok_or(BridgeError::InvalidNode(node))?;
+        while let Some(&(current, index, arrival_edge)) = stack.last() {
+            let neighbors = &self
+                .nodes
+                .get(current)
+                .ok_or(BridgeError::InvalidNode(current))?
+                .neighbors;
 
-        for &(neighbor, _, _) in &neighbors.neighbors {
-            if !context.visited.contains(&neighbor) {
-                context.parent.insert(neighbor, node);
-                self.bridge_dfs(neighbor, context)?;
+            if index < neighbors.len() {
+                let (neighbor, edge_id, _) = neighbors[index];
+                stack
+                    .last_mut()
+                    .expect("the frame was observed above")
+                    .1 += 1;
 
-                let node_low = *context.low.get(&node).unwrap();
-                let neighbor_low = *context.low.get(&neighbor).unwrap();
-                context.low.insert(node, node_low.min(neighbor_low));
-
-                // Check if this edge is a bridge
-                if *context.low.get(&neighbor).unwrap() > *context.disc.get(&node).unwrap() {
-                    context.bridges.push((node, neighbor));
+                // Skip only the specific edge the search arrived on. Skipping by node
+                // instead would make a pair of parallel edges look like a single one, and
+                // each of them would be misreported as a bridge.
+                if Some(edge_id) == arrival_edge {
+                    continue;
                 }
-            } else if context.parent.get(&node) != Some(&neighbor) {
-                let node_low = *context.low.get(&node).unwrap();
-                let neighbor_disc = *context.disc.get(&neighbor).unwrap();
-                context.low.insert(node, node_low.min(neighbor_disc));
+                if !self.nodes.contains(neighbor) {
+                    return Err(BridgeError::InvalidNode(neighbor));
+                }
+
+                if context.visited.insert(neighbor) {
+                    context.parent.insert(neighbor, current);
+                    context.time += 1;
+                    context.disc.insert(neighbor, context.time);
+                    context.low.insert(neighbor, context.time);
+                    stack.push((neighbor, 0, Some(edge_id)));
+                } else {
+                    let neighbor_disc = context.disc[&neighbor];
+                    let low = context
+                        .low
+                        .get_mut(&current)
+                        .expect("low is set when a node is first visited");
+                    *low = (*low).min(neighbor_disc);
+                }
+            } else {
+                stack.pop();
+                // Propagate the finished node's low-link to its parent and decide whether
+                // the edge between them is a bridge.
+                if let Some(&(parent, _, _)) = stack.last() {
+                    let current_low = context.low[&current];
+                    let parent_disc = context.disc[&parent];
+                    let low = context
+                        .low
+                        .get_mut(&parent)
+                        .expect("low is set when a node is first visited");
+                    *low = (*low).min(current_low);
+                    if current_low > parent_disc {
+                        context.bridges.push((parent, current));
+                    }
+                }
             }
         }
+
         Ok(())
     }
 }
@@ -301,5 +346,35 @@ mod tests {
 
         let bridges = graph.find_bridges().unwrap();
         assert_eq!(bridges, vec![(ids[3], ids[4])]);
+    }
+
+    #[test]
+    fn test_parallel_edges_are_not_bridges() {
+        // Two parallel edges between the same pair form a cycle: removing either one leaves
+        // the graph connected, so neither is a bridge.
+        let mut graph = Graph::<f64, String, String>::new(false);
+        let a = graph.add_node("A".to_string());
+        let b = graph.add_node("B".to_string());
+        let c = graph.add_node("C".to_string());
+
+        graph.add_edge(a, b, 1.0, "rail".to_string()).unwrap();
+        graph.add_edge(a, b, 2.0, "road".to_string()).unwrap();
+        graph.add_edge(b, c, 3.0, "ferry".to_string()).unwrap();
+
+        // Only the single edge b-c is a bridge.
+        assert_eq!(graph.find_bridges().unwrap(), vec![(b, c)]);
+    }
+
+    #[test]
+    fn test_deep_chain_does_not_overflow_the_stack() {
+        // A recursive traversal blows the thread stack well before this depth.
+        let mut graph = Graph::<f64, usize, String>::new(false);
+        let nodes: Vec<_> = (0..200_000).map(|i| graph.add_node(i)).collect();
+        for pair in nodes.windows(2) {
+            graph.add_edge(pair[0], pair[1], 1.0, String::new()).unwrap();
+        }
+
+        // Every edge of a path graph is a bridge.
+        assert_eq!(graph.find_bridges().unwrap().len(), nodes.len() - 1);
     }
 }

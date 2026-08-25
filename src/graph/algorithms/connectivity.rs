@@ -283,19 +283,33 @@ where
         visited: &mut HashSet<usize>,
         order: &mut Vec<usize>,
     ) -> Result<(), ConnectivityError> {
+        // Kosaraju needs the post-order finish sequence, so each frame is revisited once its
+        // adjacency list is exhausted. An explicit stack keeps deep graphs from overflowing
+        // the thread stack.
+        let mut stack: Vec<(usize, usize)> = vec![(node, 0)];
         visited.insert(node);
-        let neighbors = self
-            .nodes
-            .get(node)
-            .ok_or(ConnectivityError::InvalidNode(node))?
-            .neighbors
-            .iter();
-        for (neighbor, _, _) in neighbors {
-            if !visited.contains(neighbor) {
-                self.dfs_order(*neighbor, visited, order)?;
+
+        while let Some(&(current, index)) = stack.last() {
+            let neighbors = &self
+                .nodes
+                .get(current)
+                .ok_or(ConnectivityError::InvalidNode(current))?
+                .neighbors;
+
+            if index < neighbors.len() {
+                let neighbor = neighbors[index].0;
+                stack
+                    .last_mut()
+                    .expect("the frame was observed above")
+                    .1 += 1;
+                if visited.insert(neighbor) {
+                    stack.push((neighbor, 0));
+                }
+            } else {
+                order.push(current);
+                stack.pop();
             }
         }
-        order.push(node);
         Ok(())
     }
 
@@ -306,17 +320,22 @@ where
         visited: &mut HashSet<usize>,
         component: &mut Vec<usize>,
     ) -> Result<(), ConnectivityError> {
+        // Iterative traversal: only membership of the component matters here, not the order
+        // in which its nodes are discovered.
+        let mut stack = vec![node];
         visited.insert(node);
-        component.push(node);
-        let neighbors = self
-            .nodes
-            .get(node)
-            .ok_or(ConnectivityError::InvalidNode(node))?
-            .neighbors
-            .iter();
-        for (neighbor, _, _) in neighbors {
-            if !visited.contains(neighbor) {
-                self.dfs_collect(*neighbor, visited, component)?;
+
+        while let Some(current) = stack.pop() {
+            component.push(current);
+            let neighbors = &self
+                .nodes
+                .get(current)
+                .ok_or(ConnectivityError::InvalidNode(current))?
+                .neighbors;
+            for &(neighbor, _, _) in neighbors {
+                if visited.insert(neighbor) {
+                    stack.push(neighbor);
+                }
             }
         }
         Ok(())
@@ -430,5 +449,22 @@ mod tests {
         assert_eq!(scc.len(), 1);
         assert_eq!(scc[0], vec![n0, n2, n3]);
         assert!(graph.is_strongly_connected().unwrap());
+    }
+
+    #[test]
+    fn test_deep_chain_does_not_overflow_the_stack() {
+        let mut graph = Graph::<u32, usize, ()>::new(true);
+        let nodes: Vec<_> = (0..200_000).map(|i| graph.add_node(i)).collect();
+        for pair in nodes.windows(2) {
+            graph.add_edge(pair[0], pair[1], 1, ()).unwrap();
+        }
+
+        // A directed path has no non-trivial strongly connected component, and Kosaraju
+        // walks the whole chain twice to establish that.
+        assert_eq!(
+            graph.find_strongly_connected_components().unwrap().len(),
+            nodes.len()
+        );
+        assert!(graph.is_weakly_connected().unwrap());
     }
 }

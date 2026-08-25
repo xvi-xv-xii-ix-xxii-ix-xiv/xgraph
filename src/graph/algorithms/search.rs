@@ -27,7 +27,7 @@
 //! assert_eq!(graph.bfs_path(a, b).unwrap(), Some(vec![a, b]));
 //! ```
 
-use crate::graph::graph::Graph;
+use crate::graph::graph::{EdgeId, Graph};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -316,19 +316,21 @@ where
             return Err(SearchError::InvalidNode(target));
         }
 
-        if current == target {
-            return Ok(true);
-        }
-
-        visited.insert(current);
-
-        for &(neighbor, _, _) in &self.nodes[current].neighbors {
-            if !visited.contains(&neighbor) {
+        // Driven by an explicit stack so that deep graphs cannot overflow the thread stack.
+        let mut stack = vec![current];
+        while let Some(node) = stack.pop() {
+            if node == target {
+                return Ok(true);
+            }
+            if !visited.insert(node) {
+                continue;
+            }
+            for &(neighbor, _, _) in &self.nodes[node].neighbors {
                 if !self.nodes.contains(neighbor) {
                     return Err(SearchError::InvalidNode(neighbor));
                 }
-                if self.dfs(neighbor, target, visited)? {
-                    return Ok(true);
+                if !visited.contains(&neighbor) {
+                    stack.push(neighbor);
                 }
             }
         }
@@ -379,26 +381,47 @@ where
         if recursion_stack.contains(&node) {
             return Ok(true);
         }
-
         if visited.contains(&node) {
             return Ok(false);
         }
 
+        // Explicit stack of (node, how much of its adjacency list is consumed). A node stays
+        // in `recursion_stack` for exactly as long as its frame is on the stack, which is what
+        // makes a back edge — and therefore a cycle — recognisable.
+        let mut stack: Vec<(usize, usize)> = vec![(node, 0)];
         visited.insert(node);
         recursion_stack.insert(node);
 
-        if let Some(neighbors) = self.nodes.get(node).map(|n| &n.neighbors) {
-            for &(neighbor, _, _) in neighbors {
+        while let Some(&(current, index)) = stack.last() {
+            let neighbors = &self
+                .nodes
+                .get(current)
+                .ok_or(SearchError::InvalidNode(current))?
+                .neighbors;
+
+            if index < neighbors.len() {
+                let neighbor = neighbors[index].0;
+                stack
+                    .last_mut()
+                    .expect("the frame was observed above")
+                    .1 += 1;
+
                 if !self.nodes.contains(neighbor) {
                     return Err(SearchError::InvalidNode(neighbor));
                 }
-                if self.has_cycle_directed(neighbor, visited, recursion_stack)? {
+                if recursion_stack.contains(&neighbor) {
                     return Ok(true);
                 }
+                if visited.insert(neighbor) {
+                    recursion_stack.insert(neighbor);
+                    stack.push((neighbor, 0));
+                }
+            } else {
+                recursion_stack.remove(&current);
+                stack.pop();
             }
         }
 
-        recursion_stack.remove(&node);
         Ok(false)
     }
 
@@ -416,19 +439,44 @@ where
             return Ok(true);
         }
 
+        // Frames carry the edge the search arrived on. Excluding that single edge — rather
+        // than every edge back to the parent node — is what makes a pair of parallel edges
+        // register as the cycle it is.
+        let mut stack: Vec<(usize, usize, Option<EdgeId>)> = vec![(node, 0, None)];
         visited.insert(node);
 
-        if let Some(neighbors) = self.nodes.get(node).map(|n| &n.neighbors) {
-            for &(neighbor, _, _) in neighbors {
-                if Some(neighbor) == parent {
+        while let Some(&(current, index, arrival_edge)) = stack.last() {
+            let neighbors = &self
+                .nodes
+                .get(current)
+                .ok_or(SearchError::InvalidNode(current))?
+                .neighbors;
+
+            if index < neighbors.len() {
+                let (neighbor, edge_id, _) = neighbors[index];
+                stack
+                    .last_mut()
+                    .expect("the frame was observed above")
+                    .1 += 1;
+
+                if Some(edge_id) == arrival_edge {
+                    continue;
+                }
+                // The root frame has no arrival edge, so the caller-supplied parent is what
+                // excludes the edge the search came in on.
+                if arrival_edge.is_none() && Some(neighbor) == parent {
                     continue;
                 }
                 if !self.nodes.contains(neighbor) {
                     return Err(SearchError::InvalidNode(neighbor));
                 }
-                if self.has_cycle_undirected(neighbor, Some(node), visited)? {
+                if visited.contains(&neighbor) {
                     return Ok(true);
                 }
+                visited.insert(neighbor);
+                stack.push((neighbor, 0, Some(edge_id)));
+            } else {
+                stack.pop();
             }
         }
 
@@ -553,6 +601,43 @@ mod tests {
         graph.add_edge(n0, n1, 1, ()).unwrap();
         graph.add_edge(n1, n2, 1, ()).unwrap();
 
+        assert!(!graph.has_cycle().unwrap());
+    }
+
+    #[test]
+    fn test_parallel_edges_form_an_undirected_cycle() {
+        // Two distinct edges joining the same pair are a cycle of length two. Excluding the
+        // parent by node ID would hide it; excluding only the arrival edge does not.
+        let mut graph = Graph::<u32, (), ()>::new(false);
+        let a = graph.add_node(());
+        let b = graph.add_node(());
+        graph.add_edge(a, b, 1, ()).unwrap();
+        graph.add_edge(a, b, 1, ()).unwrap();
+
+        assert!(graph.has_cycle().unwrap());
+    }
+
+    #[test]
+    fn test_single_edge_is_not_an_undirected_cycle() {
+        let mut graph = Graph::<u32, (), ()>::new(false);
+        let a = graph.add_node(());
+        let b = graph.add_node(());
+        graph.add_edge(a, b, 1, ()).unwrap();
+
+        assert!(!graph.has_cycle().unwrap());
+    }
+
+    #[test]
+    fn test_deep_chain_does_not_overflow_the_stack() {
+        let mut graph = Graph::<u32, usize, ()>::new(true);
+        let nodes: Vec<_> = (0..200_000).map(|i| graph.add_node(i)).collect();
+        for pair in nodes.windows(2) {
+            graph.add_edge(pair[0], pair[1], 1, ()).unwrap();
+        }
+
+        let first = *nodes.first().unwrap();
+        let last = *nodes.last().unwrap();
+        assert!(graph.has_path(first, last).unwrap());
         assert!(!graph.has_cycle().unwrap());
     }
 }
