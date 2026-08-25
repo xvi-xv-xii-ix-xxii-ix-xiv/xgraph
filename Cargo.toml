@@ -26,6 +26,7 @@ rand = "0.9"
 slab = "0.4.9"
 thiserror = "2"
 serde = { version = "1", features = ["derive"], optional = true }
+rayon = { version = "1", optional = true }
 
 [dev-dependencies]
 rand = "0.9"  # For benchmarks and tests
@@ -42,6 +43,9 @@ hgraph = []
 # Derives Serialize/Deserialize on the graph types and their identifiers, so a graph can be
 # written as JSON, MessagePack or anything else serde supports.
 serde = ["dep:serde", "slab/serde"]
+# Runs the measures whose per-source work is independent — betweenness and closeness — on
+# every core. The results are identical either way; only the wall time changes.
+parallel = ["dep:rayon"]
 
 [[bench]]
 name = "xgraph_benchmarks_1"

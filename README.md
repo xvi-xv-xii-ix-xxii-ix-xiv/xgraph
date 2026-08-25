@@ -162,6 +162,9 @@ cargo run --example h_basic_usage    # heterogeneous multigraph (Viking trade ro
 - `graph` (default): the homogeneous `Graph` type and its algorithms.
 - `hgraph` (default): the `HeterogeneousGraph` multigraph type and its algorithms.
 - `serde`: derives `Serialize`/`Deserialize` on the graph types and their identifiers.
+- `parallel`: adds `par_betweenness_centrality` and `par_closeness_centrality`, which
+  spread their per-source work across cores. The results are identical to the serial
+  methods; only the wall time differs.
 
 ## Visualization
 

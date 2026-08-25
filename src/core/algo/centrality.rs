@@ -76,55 +76,12 @@ pub trait Centrality: GraphView {
             .map(|(index, &id)| (id, index))
             .collect();
 
-        let mut betweenness: HashMap<NodeId, f64> = nodes.iter().map(|&node| (node, 0.0)).collect();
+        let contributions = nodes
+            .iter()
+            .map(|&source| brandes_from(self, source, &nodes, &index_of))
+            .collect::<Result<Vec<_>, _>>()?;
 
-        for &source in &nodes {
-            let source_index = index_of[&source];
-            let mut order = Vec::with_capacity(count);
-            let mut predecessors: Vec<Vec<usize>> = vec![Vec::new(); count];
-            let mut path_count = vec![0.0_f64; count];
-            let mut distance: Vec<Option<usize>> = vec![None; count];
-
-            path_count[source_index] = 1.0;
-            distance[source_index] = Some(0);
-
-            let mut queue = VecDeque::from([source]);
-            while let Some(node) = queue.pop_front() {
-                let node_index = index_of[&node];
-                order.push(node_index);
-
-                for link in self.links(node) {
-                    let target_index = *index_of
-                        .get(&link.target)
-                        .ok_or(CentralityError::InvalidNode(link.target))?;
-                    let step = distance[node_index].expect("dequeued nodes carry a distance") + 1;
-
-                    if distance[target_index].is_none() {
-                        distance[target_index] = Some(step);
-                        queue.push_back(link.target);
-                    }
-                    // A parallel edge is a second shortest path through the same pair, so
-                    // it contributes to the count exactly as a distinct route would.
-                    if distance[target_index] == Some(step) {
-                        path_count[target_index] += path_count[node_index];
-                        predecessors[target_index].push(node_index);
-                    }
-                }
-            }
-
-            let mut dependency = vec![0.0_f64; count];
-            for &node_index in order.iter().rev() {
-                for &predecessor in &predecessors[node_index] {
-                    dependency[predecessor] += (path_count[predecessor] / path_count[node_index])
-                        * (1.0 + dependency[node_index]);
-                }
-                if node_index != source_index {
-                    *betweenness
-                        .get_mut(&nodes[node_index])
-                        .expect("every node has an entry") += dependency[node_index];
-                }
-            }
-        }
+        let betweenness = accumulate_betweenness(&nodes, contributions);
 
         // On an undirected graph each pair is walked from both ends.
         let pairs = ((count - 1) * (count - 2)) as f64;
@@ -135,10 +92,52 @@ pub trait Centrality: GraphView {
         };
         let halve = if self.is_directed() { 1.0 } else { 0.5 };
 
-        for value in betweenness.values_mut() {
-            *value = *value * halve * scale;
+        Ok(normalize_betweenness(betweenness, halve * scale))
+    }
+
+    /// Betweenness centrality, with the per-source sweeps shared across cores.
+    ///
+    /// Identical in result to [`betweenness_centrality`](Centrality::betweenness_centrality)
+    /// — each source contributes independently, so splitting the work changes only how long
+    /// it takes. Worth reaching for on large graphs, where the serial version is
+    /// O(|V| · |E|).
+    ///
+    /// Offered as a separate method rather than switching the existing one on a feature:
+    /// cargo unifies features across a dependency graph, so a feature that changed this
+    /// method's bounds would break unrelated crates that happen to share the build.
+    #[cfg(feature = "parallel")]
+    fn par_betweenness_centrality(&self) -> Result<HashMap<NodeId, f64>, CentralityError>
+    where
+        Self: Sync,
+    {
+        use rayon::prelude::*;
+
+        let nodes = self.node_id_vec();
+        let count = nodes.len();
+        if count < 3 {
+            return Ok(nodes.into_iter().map(|node| (node, 0.0)).collect());
         }
-        Ok(betweenness)
+
+        let index_of: HashMap<NodeId, usize> = nodes
+            .iter()
+            .enumerate()
+            .map(|(index, &id)| (id, index))
+            .collect();
+
+        let contributions = nodes
+            .par_iter()
+            .map(|&source| brandes_from(self, source, &nodes, &index_of))
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let betweenness = accumulate_betweenness(&nodes, contributions);
+        let pairs = ((count - 1) * (count - 2)) as f64;
+        let scale = if self.is_directed() {
+            1.0 / pairs
+        } else {
+            2.0 / pairs
+        };
+        let halve = if self.is_directed() { 1.0 } else { 0.5 };
+        Ok(normalize_betweenness(betweenness, halve * scale))
     }
 
     /// Closeness centrality: how near each node is to all the nodes it can reach.
@@ -146,34 +145,28 @@ pub trait Centrality: GraphView {
     /// Measured in hops, as the number of reachable nodes divided by the total distance to
     /// them. A node that reaches nothing scores zero.
     fn closeness_centrality(&self) -> Result<HashMap<NodeId, f64>, CentralityError> {
-        let mut closeness = HashMap::new();
+        Ok(self
+            .node_id_vec()
+            .into_iter()
+            .map(|source| (source, closeness_from(self, source)))
+            .collect())
+    }
 
-        for source in self.node_id_vec() {
-            let mut distance: HashMap<NodeId, usize> = HashMap::from([(source, 0)]);
-            let mut queue = VecDeque::from([source]);
+    /// Closeness centrality, with the per-source sweeps shared across cores.
+    ///
+    /// Identical in result to [`closeness_centrality`](Centrality::closeness_centrality).
+    #[cfg(feature = "parallel")]
+    fn par_closeness_centrality(&self) -> Result<HashMap<NodeId, f64>, CentralityError>
+    where
+        Self: Sync,
+    {
+        use rayon::prelude::*;
 
-            while let Some(node) = queue.pop_front() {
-                let step = distance[&node] + 1;
-                for link in self.links(node) {
-                    if let std::collections::hash_map::Entry::Vacant(slot) =
-                        distance.entry(link.target)
-                    {
-                        slot.insert(step);
-                        queue.push_back(link.target);
-                    }
-                }
-            }
-
-            let total: usize = distance.values().sum();
-            let reachable = distance.len().saturating_sub(1);
-            let score = if total > 0 && reachable > 0 {
-                reachable as f64 / total as f64
-            } else {
-                0.0
-            };
-            closeness.insert(source, score);
-        }
-        Ok(closeness)
+        Ok(self
+            .node_id_vec()
+            .par_iter()
+            .map(|&source| (source, closeness_from(self, source)))
+            .collect())
     }
 
     /// Eigenvector centrality: a node is important when its neighbours are important.
@@ -370,6 +363,120 @@ pub trait Centrality: GraphView {
 }
 
 impl<G: GraphView + ?Sized> Centrality for G {}
+
+/// How near one node is to everything it can reach, in hops.
+///
+/// Kept as a free function so the serial and parallel drivers share one implementation.
+fn closeness_from<G>(graph: &G, source: NodeId) -> f64
+where
+    G: GraphView + ?Sized,
+{
+    let mut distance: HashMap<NodeId, usize> = HashMap::from([(source, 0)]);
+    let mut queue = VecDeque::from([source]);
+
+    while let Some(node) = queue.pop_front() {
+        let step = distance[&node] + 1;
+        for link in graph.links(node) {
+            if let std::collections::hash_map::Entry::Vacant(slot) = distance.entry(link.target) {
+                slot.insert(step);
+                queue.push_back(link.target);
+            }
+        }
+    }
+
+    let total: usize = distance.values().sum();
+    let reachable = distance.len().saturating_sub(1);
+    if total > 0 && reachable > 0 {
+        reachable as f64 / total as f64
+    } else {
+        0.0
+    }
+}
+
+/// Sums the per-source dependencies into one score per node.
+fn accumulate_betweenness(nodes: &[NodeId], contributions: Vec<Vec<f64>>) -> HashMap<NodeId, f64> {
+    let mut betweenness: HashMap<NodeId, f64> = nodes.iter().map(|&node| (node, 0.0)).collect();
+    for dependencies in contributions {
+        for (index, dependency) in dependencies.into_iter().enumerate() {
+            *betweenness
+                .get_mut(&nodes[index])
+                .expect("every node has an entry") += dependency;
+        }
+    }
+    betweenness
+}
+
+/// Scales the raw scores so that the maximum possible value is 1.
+fn normalize_betweenness(
+    mut betweenness: HashMap<NodeId, f64>,
+    scale: f64,
+) -> HashMap<NodeId, f64> {
+    for value in betweenness.values_mut() {
+        *value *= scale;
+    }
+    betweenness
+}
+
+/// One source's pass of Brandes' algorithm.
+///
+/// Returns, per node position, how much of the shortest-path traffic out of `source` runs
+/// through that node. Summing these over every source gives betweenness. Kept as a free
+/// function so that the serial and parallel drivers share one implementation.
+fn brandes_from<G>(
+    graph: &G,
+    source: NodeId,
+    nodes: &[NodeId],
+    index_of: &HashMap<NodeId, usize>,
+) -> Result<Vec<f64>, CentralityError>
+where
+    G: GraphView + ?Sized,
+{
+    let count = nodes.len();
+    let source_index = index_of[&source];
+
+    let mut order = Vec::with_capacity(count);
+    let mut predecessors: Vec<Vec<usize>> = vec![Vec::new(); count];
+    let mut path_count = vec![0.0_f64; count];
+    let mut distance: Vec<Option<usize>> = vec![None; count];
+
+    path_count[source_index] = 1.0;
+    distance[source_index] = Some(0);
+
+    let mut queue = VecDeque::from([source]);
+    while let Some(node) = queue.pop_front() {
+        let node_index = index_of[&node];
+        order.push(node_index);
+
+        for link in graph.links(node) {
+            let target_index = *index_of
+                .get(&link.target)
+                .ok_or(CentralityError::InvalidNode(link.target))?;
+            let step = distance[node_index].expect("dequeued nodes carry a distance") + 1;
+
+            if distance[target_index].is_none() {
+                distance[target_index] = Some(step);
+                queue.push_back(link.target);
+            }
+            // A parallel edge is a second shortest path through the same pair, so it
+            // contributes to the count exactly as a distinct route would.
+            if distance[target_index] == Some(step) {
+                path_count[target_index] += path_count[node_index];
+                predecessors[target_index].push(node_index);
+            }
+        }
+    }
+
+    let mut dependency = vec![0.0_f64; count];
+    for &node_index in order.iter().rev() {
+        for &predecessor in &predecessors[node_index] {
+            dependency[predecessor] +=
+                (path_count[predecessor] / path_count[node_index]) * (1.0 + dependency[node_index]);
+        }
+    }
+    // The source itself is not an intermediate node on its own paths.
+    dependency[source_index] = 0.0;
+    Ok(dependency)
+}
 
 /// Rejects a parameter that should be a probability.
 fn check_probability(name: &'static str, value: f64) -> Result<(), CentralityError> {
@@ -572,5 +679,42 @@ mod tests {
         let degree = rail_only.degree_centrality();
         assert_eq!(degree[&a], 1);
         assert_eq!(degree[&c], 0);
+    }
+
+    /// The point of the parallel variants is that they change only the wall time.
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn test_the_parallel_measures_agree_with_the_serial_ones() {
+        let mut graph = Graph::<u32, u32, ()>::new(false);
+        let nodes: Vec<_> = (0..40).map(|i| graph.add_node(i)).collect();
+        // A ring with chords, so the shortest-path structure is not trivial.
+        for i in 0..nodes.len() {
+            graph
+                .add_edge(nodes[i], nodes[(i + 1) % nodes.len()], 1, ())
+                .unwrap();
+            if i % 3 == 0 {
+                graph
+                    .add_edge(nodes[i], nodes[(i + 7) % nodes.len()], 1, ())
+                    .unwrap();
+            }
+        }
+
+        let serial = graph.betweenness_centrality().unwrap();
+        let parallel = graph.par_betweenness_centrality().unwrap();
+        assert_eq!(serial.len(), parallel.len());
+        for (node, value) in &serial {
+            assert!(
+                approx_eq!(f64, *value, parallel[node], epsilon = 1e-12),
+                "{:?}: {} vs {}",
+                node,
+                value,
+                parallel[node]
+            );
+        }
+
+        assert_eq!(
+            graph.closeness_centrality().unwrap(),
+            graph.par_closeness_centrality().unwrap()
+        );
     }
 }

@@ -37,6 +37,8 @@ jobs:
         run: cargo test --no-default-features --features hgraph
       - name: Test with serde
         run: cargo test --features serde
+      - name: Test with parallel
+        run: cargo test --features parallel
 
   lint:
     name: Lint
