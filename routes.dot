@@ -1,0 +1,5 @@
+graph "routes" {
+    0 [label="Oslo"];
+    1 [label="Bergen"];
+    0 -- 1 [label="rail (500)"];
+}

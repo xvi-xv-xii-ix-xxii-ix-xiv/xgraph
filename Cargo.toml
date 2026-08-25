@@ -1,6 +1,6 @@
 [package]
 name = "xgraph"
-version = "2.1.0"
+version = "3.0.0"
 edition = "2021"
 # Checked in CI: GATs on the GraphView trait require 1.65, and let-else 1.65; 1.75 is
 # the floor the dependency tree actually builds on.

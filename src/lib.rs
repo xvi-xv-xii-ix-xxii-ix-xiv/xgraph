@@ -64,6 +64,14 @@
 //! # }
 //! ```
 
+/// The README's code samples, compiled and run as doctests.
+///
+/// They had gone stale — referring to traits that no longer existed — precisely because
+/// nothing checked them. Now they cannot.
+#[doc = include_str!("../README.md")]
+#[cfg(doctest)]
+pub struct ReadmeSamples;
+
 pub mod core;
 pub mod error;
 

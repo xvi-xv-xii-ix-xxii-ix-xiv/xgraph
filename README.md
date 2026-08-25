@@ -1,4 +1,4 @@
-```
+```text
  ____   ____._____  .______  .______  ._______ .___.__  
  \   \_/   /:_ ___\ : __   \ :      \ : ____  |:   |  \ 
   \___ ___/ |   |___|  \____||   .   ||    :  ||   :   |
@@ -10,7 +10,7 @@
 ```
 [![Crates.io](https://img.shields.io/crates/v/xgraph.svg)](https://crates.io/crates/xgraph)
 [![Docs.rs](https://docs.rs/xgraph/badge.svg)](https://docs.rs/xgraph)
-![Rust](https://img.shields.io/badge/Rust-1.74+-orange)
+![Rust](https://img.shields.io/badge/Rust-1.75+-orange)
 ![License](https://img.shields.io/badge/License-MIT-blue)
 
 ## XGraph: Advanced Graph Algorithms in Rust
@@ -28,10 +28,17 @@ systems featuring:
 
 ## 🌟 Why XGraph?
 
-- **High performance**: efficient algorithms backed by slab-based storage and an edge index for fast lookups.
-- **Flexible data model**: custom node/edge data, weighted edges, and arbitrary string attributes, for both homogeneous and heterogeneous multigraphs.
-- **Practical algorithms**: connectivity, shortest paths, centrality, community detection, bridges, dominating sets, and cycle detection.
-- **Easy integration**: a small API with CSV import/export.
+- **Each algorithm written once.** Everything is expressed against one `GraphView`
+  abstraction, so the same implementation serves both graph types — and any restricted or
+  frozen view of either.
+- **Restriction is a view, not a variant.** "Only the rail routes" wraps the graph in a
+  filter; every algorithm then applies unchanged, with no `*_by_types` twin of each method.
+- **Identifiers that cannot lie.** Node and edge identifiers are distinct types carrying a
+  generation, so one cannot be passed for the other and one held across a removal fails to
+  resolve rather than silently naming its replacement.
+- **Flexible data model**: custom node/edge data, weighted edges, parallel edges, and
+  arbitrary string attributes, on both graph types.
+- **Easy integration**: CSV import/export, Graphviz DOT output, optional `serde`.
 
 ## 💼 Applications
 
@@ -46,15 +53,15 @@ Add XGraph to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-xgraph = "2.1"
+xgraph = "3.0"
 ```
 
-Both the `graph` and `hgraph` features are enabled by default. To pull in only the
-homogeneous graph:
+To pull in only the homogeneous graph, and leave out the one algorithm with a dependency of
+its own:
 
 ```toml
 [dependencies]
-xgraph = { version = "2.1", default-features = false, features = ["graph"] }
+xgraph = { version = "3.0", default-features = false, features = ["graph"] }
 ```
 
 ## Features 🌟
@@ -76,15 +83,24 @@ xgraph = { version = "2.1", default-features = false, features = ["graph"] }
 This is ideal for modeling multi-modal transportation networks (roads, rails, flights)
 or social networks with varied interaction types.
 
-### Core Algorithms
+### Algorithms
 
-- **Bridge detection**: identifies critical edges whose removal would disconnect the graph; heterogeneous support via `hgraph::h_bridges::HeteroBridges`.
-- **Centrality measures**: degree, betweenness, and closeness centrality to evaluate node importance.
-- **Connectivity analysis**: strongly and weakly connected components (Kosaraju), plus connectivity checks.
-- **Leiden community detection**: deterministic and non-deterministic variants, including clustering restricted to selected edge types.
-- **Shortest paths (Dijkstra)**: single-source distances, extensible to multigraphs with type-specific weights.
-- **Dominating set finding**: greedy minimal dominating sets.
-- **Cycle detection**: for directed and undirected graphs.
+All of them live in `xgraph::core` and apply to either graph type, and to any view of one.
+
+- **Shortest paths**: Dijkstra (distances, predecessor tree, or a reconstructed route) and
+  A\*. Weights need only be partially ordered, so `f64` works; negative and NaN weights are
+  reported rather than silently producing a wrong answer.
+- **Traversal**: reachability, breadth-first paths, depth-first pre- and post-order, cycle
+  detection. All iterative — a graph hundreds of thousands of nodes deep is fine.
+- **Connectivity**: weakly and strongly connected components (Kosaraju), connectivity
+  predicates.
+- **Critical structure**: bridges (by edge or by node pair) and articulation points.
+- **Spanning trees**: minimum spanning forest (Kruskal).
+- **Ordering**: topological sort (Kahn), which names the offending nodes when the graph is
+  cyclic.
+- **Centrality**: degree, betweenness, closeness, eigenvector, PageRank, Katz.
+- **Community detection**: Leiden, with connected communities guaranteed.
+- **Dominating sets**: greedy, with a checker for a candidate set.
 
 ### Advanced Operations
 - Graphviz DOT export, for any graph or filtered view
@@ -100,8 +116,8 @@ or social networks with varied interaction types.
 ### Homogeneous graph
 
 ```rust
-use xgraph::graph::graph::Graph;
-use xgraph::graph::algorithms::shortest_path::ShortestPath;
+use xgraph::core::ShortestPath;
+use xgraph::graph::Graph;
 
 let mut graph = Graph::<u32, &str, &str>::new(false);
 let a = graph.add_node("A");
@@ -110,8 +126,9 @@ let c = graph.add_node("C");
 graph.add_edge(a, b, 5, "road").unwrap();
 graph.add_edge(b, c, 3, "road").unwrap();
 
-let distances = graph.dijkstra(a).unwrap();
-assert_eq!(distances[&c], 8);
+// Distances, or the route itself with its cost.
+assert_eq!(graph.dijkstra(a).unwrap()[&c], 8);
+assert_eq!(graph.shortest_path_to(a, c).unwrap(), Some((vec![a, b, c], 8)));
 ```
 
 ### Heterogeneous multigraph
@@ -146,6 +163,35 @@ graph.add_edge(oslo, bergen, 500.0, Route("rail".into())).unwrap();
 graph.add_edge(oslo, bergen, 460.0, Route("road".into())).unwrap();
 
 assert_eq!(graph.get_edges_between(oslo, bergen).len(), 2);
+```
+
+### Restricting a graph to part of itself
+
+A filtered view is a graph, so every algorithm applies to it. There is no separate
+"by types" version of anything.
+
+```rust
+use xgraph::core::{ShortestPath, Traversal};
+# use xgraph::hgraph::h_edge::EdgeType;
+# use xgraph::hgraph::h_node::NodeType;
+# use xgraph::hgraph::HeterogeneousGraph;
+# #[derive(Clone, Eq, PartialEq, Hash, Debug)]
+# struct City(String);
+# impl NodeType for City { fn as_string(&self) -> String { self.0.clone() } }
+# #[derive(Clone, Debug, Default, PartialEq)]
+# struct Route(String);
+# impl EdgeType for Route { fn as_string(&self) -> String { self.0.clone() } }
+# let mut graph = HeterogeneousGraph::<f64, City, Route>::new(false);
+# let oslo = graph.add_node(City("Oslo".into()));
+# let bergen = graph.add_node(City("Bergen".into()));
+# let tromso = graph.add_node(City("Tromso".into()));
+# graph.add_edge(oslo, bergen, 500.0, Route("rail".into())).unwrap();
+# graph.add_edge(bergen, tromso, 1600.0, Route("sea".into())).unwrap();
+
+// The whole network connects Oslo to Tromso...
+assert!(graph.has_path(oslo, tromso).unwrap());
+// ...but the rail network alone does not.
+assert!(!graph.of_edge_kinds(&["rail"]).has_path(oslo, tromso).unwrap());
 ```
 
 ### Runnable examples
@@ -186,19 +232,21 @@ std::fs::write("routes.dot", graph.to_dot("routes")).unwrap();
 // dot -Tpng routes.dot -o routes.png
 ```
 
-## Testing & Validation ✅
-
-Test coverage includes:
-- Graph manipulation invariants (including non-contiguous node IDs after removals)
-- Algorithm correctness checks
-- Edge case handling
-- CSV round-trip serialization
-
-Run the suite with:
+## Testing ✅
 
 ```bash
 cargo test --all-features
 ```
+
+Beyond the usual unit tests, the suite includes:
+
+- **Property tests** driving random sequences of edits and asserting the invariants that
+  must hold afterwards — that the structure stays self-consistent, that components
+  partition the nodes, that reported bridges are exactly the edges whose removal
+  disconnects something, that Dijkstra's distances cannot be improved along any edge.
+- **An architecture test** that reads the source and fails if the layering rule is broken.
+- **A fuzz target** for the CSV loader, the one place the library consumes input it did not
+  produce (`cargo +nightly fuzz run csv_loader`).
 
 ## Documentation 📚
 
