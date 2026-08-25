@@ -74,6 +74,12 @@ harness = false
 required-features = ["graph"]
 path = "benches/benchmark_large_graph.rs"
 
+[[bench]]
+name = "xgraph_benchmarks_5"
+harness = false
+path = "benches/benchmark_csr.rs"
+required-features = ["graph"]
+
 [[example]]
 name = "basic_usage"
 path = "examples/basic_usage.rs"

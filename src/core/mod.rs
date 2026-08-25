@@ -12,6 +12,7 @@
 //! `core` by implementing [`GraphView`], never the other way round.
 
 pub mod algo;
+pub mod csr;
 pub mod filter;
 pub mod io;
 #[cfg(feature = "serde")]
@@ -25,6 +26,7 @@ pub use algo::{
 };
 #[cfg(feature = "community")]
 pub use algo::{CommunityConfig, CommunityDetection, CommunityDetectionError};
+pub use csr::CsrView;
 pub use filter::{EdgeFiltered, NodeFiltered};
 pub use io::{DotAttributes, DotStyle, ToDot};
 pub use view::{EdgeId, Generations, GraphView, Link, NodeId};
