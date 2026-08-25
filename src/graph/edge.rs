@@ -5,25 +5,6 @@ use std::collections::HashMap;
 /// This is an unsigned integer type (`usize`) to ensure non-negative indexing.
 pub type NodeId = usize;
 
-/// Error type for edge-related operations.
-///
-/// This enum can be extended in the future if operations that might fail are added.
-#[derive(Debug)]
-pub enum EdgeError {
-    /// Placeholder for potential future errors (e.g., invalid node IDs or attribute operations).
-    GenericError(String),
-}
-
-impl std::fmt::Display for EdgeError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            EdgeError::GenericError(msg) => write!(f, "Edge error: {}", msg),
-        }
-    }
-}
-
-impl std::error::Error for EdgeError {}
-
 /// A struct representing an edge between two nodes with a weight and additional data.
 ///
 /// This struct is generic over the weight type `W` and edge data type `E`, providing flexibility
@@ -163,19 +144,17 @@ impl<W, E> Edge<W, E> {
     /// - `value`: The value of the attribute to set.
     ///
     /// # Returns
-    /// - `Ok(())` on success.
-    /// - Currently no error cases, but structured for future expansion.
+    /// The value previously stored under `key`, if any.
     ///
     /// # Examples
     /// ```rust
     /// use xgraph::graph::edge::Edge;
     /// let mut edge = Edge::<i32, &str>::new(0, 1, 5, "link");
-    /// edge.set_attribute("type".to_string(), "rail".to_string()).unwrap();
+    /// edge.set_attribute("type".to_string(), "rail".to_string());
     /// assert_eq!(edge.get_attribute("type"), Some(&"rail".to_string()));
     /// ```
-    pub fn set_attribute(&mut self, key: String, value: String) -> Result<(), EdgeError> {
-        self.attributes.insert(key, value);
-        Ok(())
+    pub fn set_attribute(&mut self, key: String, value: String) -> Option<String> {
+        self.attributes.insert(key, value)
     }
 }
 
@@ -206,8 +185,7 @@ mod tests {
     #[test]
     fn test_attributes() {
         let mut edge = Edge::<f32, &str>::new(1, 2, 3.5, "path");
-        edge.set_attribute("color".to_string(), "blue".to_string())
-            .unwrap();
+        edge.set_attribute("color".to_string(), "blue".to_string());
         assert_eq!(edge.get_attribute("color"), Some(&"blue".to_string()));
         assert_eq!(edge.get_attribute("size"), None);
     }

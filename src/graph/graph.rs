@@ -38,32 +38,26 @@ pub type NodeId = usize;
 pub type EdgeId = usize;
 
 /// Error type for graph operations.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GraphError {
     /// Indicates that a node with the given ID does not exist.
+    #[error("Invalid node ID: {0}")]
     InvalidNodeId(NodeId),
     /// Indicates that an edge between the specified nodes does not exist.
-    EdgeNotFound { from: NodeId, to: NodeId },
+    #[error("Edge not found between nodes {from} and {to}")]
+    EdgeNotFound {
+        /// The source node of the missing edge.
+        from: NodeId,
+        /// The target node of the missing edge.
+        to: NodeId,
+    },
     /// Indicates that no edge with the given ID exists.
+    #[error("Invalid edge ID: {0}")]
     InvalidEdgeId(EdgeId),
     /// Indicates an error during adjacency matrix creation or parsing.
+    #[error("Matrix error: {0}")]
     MatrixError(String),
 }
-
-impl std::fmt::Display for GraphError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            GraphError::InvalidNodeId(id) => write!(f, "Invalid node ID: {}", id),
-            GraphError::EdgeNotFound { from, to } => {
-                write!(f, "Edge not found between nodes {} and {}", from, to)
-            }
-            GraphError::InvalidEdgeId(id) => write!(f, "Invalid edge ID: {}", id),
-            GraphError::MatrixError(msg) => write!(f, "Matrix error: {}", msg),
-        }
-    }
-}
-
-impl std::error::Error for GraphError {}
 
 /// A generic graph structure with configurable node/edge types and weights.
 ///

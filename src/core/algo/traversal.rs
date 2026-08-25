@@ -13,23 +13,12 @@ use crate::core::view::{EdgeId, GraphView, NodeId};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Error type for traversal failures.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TraversalError {
     /// A node referenced by the caller does not exist in the graph.
+    #[error("Invalid node reference: node ID {0} not found")]
     InvalidNode(NodeId),
 }
-
-impl std::fmt::Display for TraversalError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            TraversalError::InvalidNode(id) => {
-                write!(f, "Invalid node reference: node ID {} not found", id)
-            }
-        }
-    }
-}
-
-impl std::error::Error for TraversalError {}
 
 /// Traversal algorithms available on every [`GraphView`].
 ///

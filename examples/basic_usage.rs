@@ -48,54 +48,11 @@ use xgraph::Graph;
 /// Defines the weight type as `u32` for consistency across the demonstration.
 type WeightType = u32;
 
-/// Error type for graph analysis operations.
+/// The example propagates every failure through the crate's unifying error type.
 ///
-/// Encapsulates various errors that may occur during graph analysis, providing detailed feedback
-/// to the library user.
-#[derive(Debug)]
-pub enum GraphAnalysisError {
-    /// Indicates a failure in bridge detection.
-    BridgeError(xgraph::core::TraversalError),
-    /// Indicates a failure in centrality computation.
-    CentralityError(xgraph::core::CentralityError),
-    /// Indicates a failure in connectivity analysis.
-    ConnectivityError(xgraph::core::TraversalError),
-    /// Indicates a failure in IO operations.
-    IOError(std::io::Error),
-    /// Indicates a failure in community detection.
-    CommunityDetectionError(xgraph::core::CommunityDetectionError),
-    /// Indicates a failure in search operations (e.g., path finding).
-    SearchError(xgraph::core::TraversalError),
-    /// Indicates a failure in graph conversion (e.g., during IO operations).
-    ConversionError(xgraph::graph::conversion::graph_conversion::GraphConversionError),
-    /// Indicates a failure in dominating set computation.
-    DominatingSetError(xgraph::core::TraversalError),
-}
-
-impl std::fmt::Display for GraphAnalysisError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            GraphAnalysisError::BridgeError(e) => write!(f, "Bridge computation error: {}", e),
-            GraphAnalysisError::CentralityError(e) => {
-                write!(f, "Centrality computation error: {}", e)
-            }
-            GraphAnalysisError::ConnectivityError(e) => {
-                write!(f, "Connectivity analysis error: {}", e)
-            }
-            GraphAnalysisError::IOError(e) => write!(f, "IO error: {}", e),
-            GraphAnalysisError::CommunityDetectionError(e) => {
-                write!(f, "Community detection error: {}", e)
-            }
-            GraphAnalysisError::SearchError(e) => write!(f, "Search error: {}", e),
-            GraphAnalysisError::ConversionError(e) => write!(f, "Graph conversion error: {}", e),
-            GraphAnalysisError::DominatingSetError(e) => {
-                write!(f, "Dominating set computation error: {}", e)
-            }
-        }
-    }
-}
-
-impl std::error::Error for GraphAnalysisError {}
+/// Before `xgraph::Error` existed this file declared a wrapper enum of its own — eight
+/// variants, a hand-written `Display`, and a `.map_err(..)` at every call site.
+use xgraph::Error as GraphAnalysisError;
 
 /// Creates a graph from an adjacency matrix representation.
 ///
@@ -114,7 +71,7 @@ fn create_graph_from_matrix(
     directed: bool,
 ) -> Result<Graph<WeightType, (), ()>, GraphAnalysisError> {
     Graph::from_adjacency_matrix(&matrix, directed, (), ()).map_err(|e| {
-        GraphAnalysisError::IOError(std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+        GraphAnalysisError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e))
     })
 }
 
@@ -150,19 +107,16 @@ fn print_graph_details(graph: &Graph<WeightType, (), ()>) {
 fn demonstrate_io(graph: &mut Graph<WeightType, (), ()>) -> Result<(), GraphAnalysisError> {
     println!("\n================== IO and Format Demonstration ==================");
     let string_graph = graph
-        .to_string_graph()
-        .map_err(GraphAnalysisError::ConversionError)?;
+        .to_string_graph()?;
 
     println!("\n[Saving to CSV]");
     string_graph
-        .save_to_csv("nodes.csv", "edges.csv")
-        .map_err(GraphAnalysisError::IOError)?;
+        .save_to_csv("nodes.csv", "edges.csv")?;
     println!("Graph saved to nodes.csv and edges.csv");
 
     println!("\n[Loading from CSV]");
     let loaded_graph =
-        Graph::<WeightType, String, String>::load_from_csv("nodes.csv", "edges.csv", true)
-            .map_err(GraphAnalysisError::IOError)?;
+        Graph::<WeightType, String, String>::load_from_csv("nodes.csv", "edges.csv", true)?;
     println!(
         "Loaded graph: {} nodes, {} edges",
         loaded_graph.nodes.len(),
@@ -234,12 +188,10 @@ fn print_connectivity(
     println!("\n[Connectivity and Paths]");
     if node_count >= 6 {
         let has_path = graph
-            .has_path(0, 5)
-            .map_err(GraphAnalysisError::SearchError)?;
+            .has_path(0, 5)?;
         println!("Path from 0 to 5 exists: {}", has_path);
         let bfs_path = graph
-            .bfs_path(0, 5)
-            .map_err(GraphAnalysisError::SearchError)?;
+            .bfs_path(0, 5)?;
         println!("Shortest path 0->5: {:?}", bfs_path);
     } else {
         println!("Not enough nodes for path example (need at least 6)");
@@ -268,8 +220,7 @@ fn print_centrality(graph: &mut Graph<WeightType, (), ()>) -> Result<(), GraphAn
     // Unifying the two implementations brought the iterative measures, previously only
     // available on the heterogeneous graph, to this one as well.
     let rank = graph
-        .pagerank(0.85, 100, 1e-9)
-        .map_err(GraphAnalysisError::CentralityError)?;
+        .pagerank(0.85, 100, 1e-9)?;
     println!("PageRank:");
     rank.iter()
         .for_each(|(node, val)| println!("  Node {}: {:.4}", node, val));
@@ -352,8 +303,7 @@ fn print_attributes(graph: &mut Graph<WeightType, (), ()>) {
 fn print_bridges(graph: &mut Graph<WeightType, (), ()>) -> Result<(), GraphAnalysisError> {
     println!("\n[Bridges]");
     let bridges = graph
-        .bridges()
-        .map_err(GraphAnalysisError::BridgeError)?;
+        .bridges()?;
     println!("Bridges (critical edges): {:?}", bridges);
     Ok(())
 }
@@ -377,20 +327,17 @@ fn print_connected_components(
     let components = if xgraph::core::GraphView::is_directed(graph) {
         println!("Strongly connected components:");
         let scc = graph
-            .strongly_connected_components()
-            .map_err(GraphAnalysisError::ConnectivityError)?;
+            .strongly_connected_components()?;
         println!("  Count: {}", scc.len());
 
         println!("Weakly connected components:");
         let wcc = graph
-            .weakly_connected_components()
-            .map_err(GraphAnalysisError::ConnectivityError)?;
+            .weakly_connected_components()?;
         println!("  Count: {}", wcc.len());
         wcc
     } else {
         graph
-            .connected_components()
-            .map_err(GraphAnalysisError::ConnectivityError)?
+            .connected_components()?
     };
 
     components
@@ -399,20 +346,17 @@ fn print_connected_components(
         .for_each(|(i, c)| println!("  Component {}: {} nodes", i, c.len()));
 
     let is_connected = graph
-        .is_connected()
-        .map_err(GraphAnalysisError::ConnectivityError)?;
+        .is_connected()?;
     println!("Overall connectivity: {}", is_connected);
 
     println!("\nAdditional checks:");
     let is_weakly = graph
-        .is_weakly_connected()
-        .map_err(GraphAnalysisError::ConnectivityError)?;
+        .is_weakly_connected()?;
     println!("Weakly connected: {}", is_weakly);
 
     if xgraph::core::GraphView::is_directed(graph) {
         let is_strongly = graph
-            .is_strongly_connected()
-            .map_err(GraphAnalysisError::ConnectivityError)?;
+            .is_strongly_connected()?;
         println!("Strongly connected: {}", is_strongly);
     }
     Ok(())
@@ -467,8 +411,7 @@ fn calculate_density(nodes: usize, edges: usize, directed: bool) -> f64 {
 /// - `Err(GraphAnalysisError)`: If dominating set computation fails.
 fn print_wiedemann_ford(graph: &mut Graph<WeightType, (), ()>) -> Result<(), GraphAnalysisError> {
     let dominating_set = graph
-        .dominating_set()
-        .map_err(GraphAnalysisError::DominatingSetError)?;
+        .dominating_set()?;
     println!("\n[Wiedemann-Ford: Dominating Set]");
     println!("Dominating set: {:?}", dominating_set);
     Ok(())
@@ -505,8 +448,7 @@ fn perform_clustering(graph: &Graph<WeightType, (), ()>) -> Result<(), GraphAnal
             };
 
             let communities_det = graph
-                .detect_communities_with_config(config_det.clone())
-                .map_err(GraphAnalysisError::CommunityDetectionError)?;
+                .detect_communities_with_config(config_det.clone())?;
             println!("\nExperiment #{}-{} (Deterministic)", i + 1, j + 1);
             println!(
                 "Parameters: γ = {:.1}, resolution = {:.1}",
@@ -533,8 +475,7 @@ fn perform_clustering(graph: &Graph<WeightType, (), ()>) -> Result<(), GraphAnal
             };
 
             let communities_non_det = graph
-                .detect_communities_with_config(config_non_det)
-                .map_err(GraphAnalysisError::CommunityDetectionError)?;
+                .detect_communities_with_config(config_non_det)?;
             println!(
                 "\nExperiment #{}-{} (Non-Deterministic with seed {})",
                 i + 1,

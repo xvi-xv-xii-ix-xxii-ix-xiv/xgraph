@@ -16,11 +16,13 @@ use crate::core::view::{GraphView, NodeId};
 use std::collections::{HashMap, VecDeque};
 
 /// Error type for centrality computation failures.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum CentralityError {
     /// A node referenced during the computation does not exist.
+    #[error("Invalid node reference: node ID {0} not found")]
     InvalidNode(NodeId),
     /// A parameter fell outside the range the measure is defined for.
+    #[error("Parameter `{name}` is {value}, expected {expected}")]
     InvalidParameter {
         /// The parameter's name.
         name: &'static str,
@@ -30,23 +32,6 @@ pub enum CentralityError {
         expected: &'static str,
     },
 }
-
-impl std::fmt::Display for CentralityError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            CentralityError::InvalidNode(id) => {
-                write!(f, "Invalid node reference: node ID {} not found", id)
-            }
-            CentralityError::InvalidParameter {
-                name,
-                value,
-                expected,
-            } => write!(f, "Parameter `{}` is {}, expected {}", name, value, expected),
-        }
-    }
-}
-
-impl std::error::Error for CentralityError {}
 
 impl From<TraversalError> for CentralityError {
     fn from(error: TraversalError) -> Self {

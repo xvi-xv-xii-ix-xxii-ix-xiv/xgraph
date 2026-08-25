@@ -15,17 +15,21 @@ use std::collections::{BinaryHeap, HashMap};
 use std::ops::Add;
 
 /// Error type for shortest path computation failures.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ShortestPathError {
     /// The start node does not exist in the graph.
+    #[error("Invalid start node: node ID {0} not found")]
     InvalidStartNode(NodeId),
     /// The target node does not exist in the graph.
+    #[error("Invalid target node: node ID {0} not found")]
     InvalidTargetNode(NodeId),
     /// A neighbour referenced during the search does not exist.
+    #[error("Invalid neighbor node: node ID {0} not found")]
     InvalidNeighborNode(NodeId),
     /// An edge carries a negative weight, which Dijkstra's algorithm cannot handle.
     ///
     /// Use a Bellman-Ford style algorithm for graphs with negative weights.
+    #[error("Edge {from} -> {to} has a negative weight; Dijkstra requires non-negative weights")]
     NegativeWeight {
         /// The node the offending edge leaves.
         from: NodeId,
@@ -33,6 +37,7 @@ pub enum ShortestPathError {
         to: NodeId,
     },
     /// An edge carries a weight that does not compare with itself, such as a NaN.
+    #[error("Edge {from} -> {to} has a weight that does not compare with itself (such as NaN)")]
     IncomparableWeight {
         /// The node the offending edge leaves.
         from: NodeId,
@@ -40,34 +45,6 @@ pub enum ShortestPathError {
         to: NodeId,
     },
 }
-
-impl std::fmt::Display for ShortestPathError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ShortestPathError::InvalidStartNode(id) => {
-                write!(f, "Invalid start node: node ID {} not found", id)
-            }
-            ShortestPathError::InvalidTargetNode(id) => {
-                write!(f, "Invalid target node: node ID {} not found", id)
-            }
-            ShortestPathError::InvalidNeighborNode(id) => {
-                write!(f, "Invalid neighbor node: node ID {} not found", id)
-            }
-            ShortestPathError::NegativeWeight { from, to } => write!(
-                f,
-                "Edge {} -> {} has a negative weight; Dijkstra requires non-negative weights",
-                from, to
-            ),
-            ShortestPathError::IncomparableWeight { from, to } => write!(
-                f,
-                "Edge {} -> {} has a weight that does not compare with itself (such as NaN)",
-                from, to
-            ),
-        }
-    }
-}
-
-impl std::error::Error for ShortestPathError {}
 
 /// A node queued in Dijkstra's algorithm, ordered by the cost of reaching it.
 ///

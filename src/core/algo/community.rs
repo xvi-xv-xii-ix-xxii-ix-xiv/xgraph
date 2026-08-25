@@ -14,30 +14,15 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::Hasher;
 
 /// Error type for community detection failures.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum CommunityDetectionError {
     /// A node referenced during the computation does not exist.
+    #[error("Invalid node reference: node ID {0} not found")]
     InvalidNode(NodeId),
     /// A floating-point result was NaN or infinite, which would corrupt the partition.
+    #[error("Invalid floating-point result in community detection: {0}")]
     InvalidFloatResult(String),
 }
-
-impl std::fmt::Display for CommunityDetectionError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            CommunityDetectionError::InvalidNode(id) => {
-                write!(f, "Invalid node reference: node ID {} not found", id)
-            }
-            CommunityDetectionError::InvalidFloatResult(message) => write!(
-                f,
-                "Invalid floating-point result in community detection: {}",
-                message
-            ),
-        }
-    }
-}
-
-impl std::error::Error for CommunityDetectionError {}
 
 /// Configuration for the Leiden community detection algorithm.
 #[derive(Debug, Clone)]

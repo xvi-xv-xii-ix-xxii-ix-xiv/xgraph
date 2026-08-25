@@ -49,45 +49,18 @@ use std::hash::Hash;
 /// Error type for graph conversion operations.
 ///
 /// Represents errors that may occur during the conversion of a graph's node and edge data types.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GraphConversionError {
     /// Indicates that an edge could not be added during conversion due to invalid node indices.
+    #[error("Failed to add edge from node {0} to node {1} during conversion")]
     EdgeAdditionFailed(usize, usize),
     /// Indicates that setting a node attribute failed during conversion.
+    #[error("Failed to set attribute '{1}' for node {0} during conversion")]
     NodeAttributeError(usize, String),
     /// Indicates that setting an edge attribute failed during conversion.
+    #[error("Failed to set attribute '{2}' for edge from {0} to {1} during conversion")]
     EdgeAttributeError(usize, usize, String),
 }
-
-impl std::fmt::Display for GraphConversionError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            GraphConversionError::EdgeAdditionFailed(from, to) => {
-                write!(
-                    f,
-                    "Failed to add edge from node {} to node {} during conversion",
-                    from, to
-                )
-            }
-            GraphConversionError::NodeAttributeError(id, key) => {
-                write!(
-                    f,
-                    "Failed to set attribute '{}' for node {} during conversion",
-                    key, id
-                )
-            }
-            GraphConversionError::EdgeAttributeError(from, to, key) => {
-                write!(
-                    f,
-                    "Failed to set attribute '{}' for edge from {} to {} during conversion",
-                    key, from, to
-                )
-            }
-        }
-    }
-}
-
-impl std::error::Error for GraphConversionError {}
 
 /// Trait for converting a graph between different node and edge data types.
 ///

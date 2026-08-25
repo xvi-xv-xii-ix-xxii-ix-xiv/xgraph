@@ -4,6 +4,7 @@
 //! for working with directed and undirected graphs.
 
 pub mod core;
+pub mod error;
 
 #[cfg(feature = "graph")]
 pub mod graph;
@@ -11,6 +12,8 @@ pub mod graph;
 pub mod hgraph;
 
 pub mod prelude;
+
+pub use error::{Error, Result};
 
 #[cfg(feature = "graph")]
 pub use graph::{

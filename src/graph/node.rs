@@ -13,25 +13,6 @@ pub type NodeId = usize;
 /// on edge multiplicity.
 pub type EdgeId = usize;
 
-/// Error type for node-related operations.
-///
-/// This enum can be extended in the future if operations that might fail are added.
-#[derive(Debug)]
-pub enum NodeError {
-    /// Placeholder for potential future errors (e.g., invalid attribute operations).
-    GenericError(String),
-}
-
-impl std::fmt::Display for NodeError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            NodeError::GenericError(msg) => write!(f, "Node error: {}", msg),
-        }
-    }
-}
-
-impl std::error::Error for NodeError {}
-
 /// A struct representing a graph node with data, neighbors, and attributes.
 ///
 /// This struct is generic over the weight type `W` and node data type `N`, allowing flexibility
@@ -202,19 +183,17 @@ impl<W, N> Node<W, N> {
     /// - `value`: The value of the attribute to set.
     ///
     /// # Returns
-    /// - `Ok(())` on success.
-    /// - Currently no error cases, but structured for future expansion.
+    /// The value previously stored under `key`, if any.
     ///
     /// # Examples
     /// ```rust
     /// use xgraph::graph::node::Node;
     /// let mut node = Node::<i32, &str>::new("A");
-    /// node.set_attribute("color".to_string(), "red".to_string()).unwrap();
+    /// node.set_attribute("color".to_string(), "red".to_string());
     /// assert_eq!(node.get_attribute("color"), Some(&"red".to_string()));
     /// ```
-    pub fn set_attribute(&mut self, key: String, value: String) -> Result<(), NodeError> {
-        self.attributes.insert(key, value);
-        Ok(())
+    pub fn set_attribute(&mut self, key: String, value: String) -> Option<String> {
+        self.attributes.insert(key, value)
     }
 }
 
@@ -251,8 +230,7 @@ mod tests {
     #[test]
     fn test_attributes() {
         let mut node = Node::<f32, &str>::new("Node");
-        node.set_attribute("size".to_string(), "large".to_string())
-            .unwrap();
+        node.set_attribute("size".to_string(), "large".to_string());
         assert_eq!(node.get_attribute("size"), Some(&"large".to_string()));
         assert_eq!(node.get_attribute("color"), None);
     }

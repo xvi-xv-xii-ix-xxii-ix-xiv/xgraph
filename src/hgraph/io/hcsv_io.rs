@@ -32,13 +32,16 @@ use crate::hgraph::h_graph::HeterogeneousGraph;
 ///
 /// Represents various failure modes that can occur during graph serialization or deserialization.
 #[cfg(feature = "hgraph")]
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum CsvIoError {
     /// An I/O error occurred while reading or writing files.
-    IoError(io::Error),
+    #[error("I/O error: {0}")]
+    IoError(#[from] io::Error),
     /// The CSV file is malformed or missing required headers.
+    #[error("Invalid CSV format: {0}")]
     InvalidFormat(String),
     /// Failed to parse a field (e.g., node data, weight, or edge data).
+    #[error("Failed to parse {field} '{value}': {details}")]
     ParseError {
         /// The field that failed to parse.
         field: String,
@@ -48,45 +51,11 @@ pub enum CsvIoError {
         details: String,
     },
     /// An edge in the CSV refers to a node ID that the nodes file did not define.
+    #[error("Edge refers to node ID {0}, which the nodes file does not define")]
     UnknownNode(usize),
     /// Building the graph from the parsed rows failed.
-    GraphError(crate::hgraph::h_graph::HGraphError),
-}
-
-#[cfg(feature = "hgraph")]
-impl std::fmt::Display for CsvIoError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            CsvIoError::IoError(e) => write!(f, "I/O error: {}", e),
-            CsvIoError::InvalidFormat(msg) => write!(f, "Invalid CSV format: {}", msg),
-            CsvIoError::ParseError {
-                field,
-                value,
-                details,
-            } => write!(f, "Failed to parse {} '{}': {}", field, value, details),
-            CsvIoError::UnknownNode(id) => {
-                write!(f, "Edge refers to node ID {}, which the nodes file does not define", id)
-            }
-            CsvIoError::GraphError(e) => write!(f, "Failed to build the graph: {}", e),
-        }
-    }
-}
-
-#[cfg(feature = "hgraph")]
-impl std::error::Error for CsvIoError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            CsvIoError::IoError(e) => Some(e),
-            _ => None,
-        }
-    }
-}
-
-#[cfg(feature = "hgraph")]
-impl From<io::Error> for CsvIoError {
-    fn from(err: io::Error) -> Self {
-        CsvIoError::IoError(err)
-    }
+    #[error("Failed to build the graph: {0}")]
+    GraphError(#[from] crate::hgraph::h_graph::HGraphError),
 }
 
 /// Result type alias for CSV I/O operations.

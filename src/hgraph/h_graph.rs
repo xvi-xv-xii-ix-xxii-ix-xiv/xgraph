@@ -8,24 +8,15 @@ use std::fmt::Debug;
 /// Replaces the `String` errors and bare `bool` returns the graph used to report failures
 /// with, so that callers can match on the cause instead of parsing a message or guessing
 /// why an operation returned `false`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum HGraphError {
     /// Indicates that no node with the given ID exists.
+    #[error("Invalid node ID: {0}")]
     InvalidNodeId(NodeId),
     /// Indicates that no edge with the given ID exists.
+    #[error("Invalid edge ID: {0}")]
     InvalidEdgeId(EdgeId),
 }
-
-impl std::fmt::Display for HGraphError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            HGraphError::InvalidNodeId(id) => write!(f, "Invalid node ID: {}", id),
-            HGraphError::InvalidEdgeId(id) => write!(f, "Invalid edge ID: {}", id),
-        }
-    }
-}
-
-impl std::error::Error for HGraphError {}
 
 /// Type alias for node identifiers in the graph.
 pub type NodeId = usize;

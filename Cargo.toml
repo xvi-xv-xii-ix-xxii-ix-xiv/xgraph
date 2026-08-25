@@ -21,6 +21,7 @@ path = "src/lib.rs"
 float-cmp = "0.10"
 rand = "0.9"
 slab = "0.4.9"
+thiserror = "2"
 
 [dev-dependencies]
 rand = "0.9"  # For benchmarks and tests

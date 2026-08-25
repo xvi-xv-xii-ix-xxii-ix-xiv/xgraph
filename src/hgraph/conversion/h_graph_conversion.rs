@@ -23,9 +23,10 @@ use std::hash::Hash;
 ///
 /// Represents errors that may occur during graph conversion operations, such as edge addition failures.
 #[cfg(feature = "hgraph")]
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GraphConversionError {
     /// Indicates an error occurred while adding an edge to the new graph.
+    #[error("Failed to add edge from {from} to {to}: {message}")]
     EdgeAdditionError {
         /// The source node ID.
         from: usize,
@@ -35,20 +36,6 @@ pub enum GraphConversionError {
         message: String,
     },
 }
-
-#[cfg(feature = "hgraph")]
-impl std::fmt::Display for GraphConversionError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            GraphConversionError::EdgeAdditionError { from, to, message } => {
-                write!(f, "Failed to add edge from {} to {}: {}", from, to, message)
-            }
-        }
-    }
-}
-
-#[cfg(feature = "hgraph")]
-impl std::error::Error for GraphConversionError {}
 
 /// Result type alias for graph conversion operations.
 ///
