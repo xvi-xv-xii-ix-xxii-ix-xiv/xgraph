@@ -11,7 +11,7 @@
 
 use crate::core::view::{GraphView, NodeId};
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::ops::Add;
 
 /// Error type for shortest path computation failures.
@@ -169,6 +169,102 @@ pub trait ShortestPath: GraphView {
         Ok((distances, predecessors))
     }
 
+    /// Finds a shortest route to one target, guided by an estimate of the distance
+    /// remaining.
+    ///
+    /// This is A*. Where [`shortest_path_to`](ShortestPath::shortest_path_to) settles every
+    /// node closer than the target, this settles only those the estimate cannot rule out,
+    /// which on a large graph with a good estimate is a small fraction of them.
+    ///
+    /// `heuristic` must never overestimate the remaining distance — it must be
+    /// *admissible*. An estimate that overshoots makes A* return a route that is not the
+    /// shortest. Straight-line distance is the usual admissible choice for a map; a
+    /// heuristic that always returns zero reduces this to Dijkstra exactly.
+    ///
+    /// # Returns
+    /// - `Ok(Some((route, cost)))` where `route` starts at `start` and ends at `target`.
+    /// - `Ok(None)` if `target` is unreachable from `start`.
+    #[allow(clippy::type_complexity)]
+    fn astar_path_to<H>(
+        &self,
+        start: NodeId,
+        target: NodeId,
+        heuristic: H,
+    ) -> Result<Option<(Vec<NodeId>, Self::Weight)>, ShortestPathError>
+    where
+        Self::Weight: Add<Output = Self::Weight> + PartialOrd + Default,
+        H: Fn(NodeId) -> Self::Weight,
+    {
+        if !self.contains_node(start) {
+            return Err(ShortestPathError::InvalidStartNode(start));
+        }
+        if !self.contains_node(target) {
+            return Err(ShortestPathError::InvalidTargetNode(target));
+        }
+
+        let zero = Self::Weight::default();
+        let mut best: HashMap<NodeId, Self::Weight> = HashMap::from([(start, zero)]);
+        let mut predecessors: HashMap<NodeId, NodeId> = HashMap::new();
+        let mut settled: HashSet<NodeId> = HashSet::new();
+        // Ordered by cost-so-far plus estimate-to-go, which is what makes the search head
+        // towards the target rather than spreading evenly.
+        let mut queue = BinaryHeap::from([State {
+            cost: zero + heuristic(start),
+            node: start,
+        }]);
+
+        while let Some(State { node, .. }) = queue.pop() {
+            if node == target {
+                let mut route = vec![target];
+                let mut current = target;
+                while current != start {
+                    current = predecessors[&current];
+                    route.push(current);
+                }
+                route.reverse();
+                return Ok(Some((route, best[&target])));
+            }
+            if !settled.insert(node) {
+                continue;
+            }
+
+            let here = best[&node];
+            for link in self.links(node) {
+                if !self.contains_node(link.target) {
+                    return Err(ShortestPathError::InvalidNeighborNode(link.target));
+                }
+                if link.weight < zero {
+                    return Err(ShortestPathError::NegativeWeight {
+                        from: node,
+                        to: link.target,
+                    });
+                }
+
+                let next = here + link.weight;
+                if next.partial_cmp(&next).is_none() {
+                    return Err(ShortestPathError::IncomparableWeight {
+                        from: node,
+                        to: link.target,
+                    });
+                }
+
+                let improved = match best.get(&link.target) {
+                    Some(current) => next < *current,
+                    None => true,
+                };
+                if improved {
+                    best.insert(link.target, next);
+                    predecessors.insert(link.target, node);
+                    queue.push(State {
+                        cost: next + heuristic(link.target),
+                        node: link.target,
+                    });
+                }
+            }
+        }
+        Ok(None)
+    }
+
     /// Reconstructs one shortest route between two nodes.
     ///
     /// # Returns
@@ -314,5 +410,105 @@ mod tests {
         assert_eq!(graph.dijkstra(a).unwrap()[&b], 2);
         let road_only = EdgeFiltered::new(&graph, |edge| edge == slow);
         assert_eq!(road_only.dijkstra(a).unwrap()[&b], 10);
+    }
+
+    /// A square grid graph, with each node holding its own (row, column).
+    type Grid = (Graph<u32, (usize, usize), ()>, Vec<Vec<NodeId>>);
+
+    /// A grid where the straight-line distance is an admissible estimate.
+    fn grid(side: usize) -> Grid {
+        let mut graph = Graph::<u32, (usize, usize), ()>::new(false);
+        let ids: Vec<Vec<NodeId>> = (0..side)
+            .map(|row| (0..side).map(|col| graph.add_node((row, col))).collect())
+            .collect();
+        for row in 0..side {
+            for col in 0..side {
+                if row + 1 < side {
+                    graph
+                        .add_edge(ids[row][col], ids[row + 1][col], 1, ())
+                        .unwrap();
+                }
+                if col + 1 < side {
+                    graph
+                        .add_edge(ids[row][col], ids[row][col + 1], 1, ())
+                        .unwrap();
+                }
+            }
+        }
+        (graph, ids)
+    }
+
+    /// A* with an admissible estimate must agree with Dijkstra on the cost.
+    #[test]
+    fn test_astar_agrees_with_dijkstra() {
+        let (graph, ids) = grid(8);
+        let start = ids[0][0];
+        let target = ids[7][7];
+
+        let manhattan = |node: NodeId| {
+            let &(row, col) = &graph.node(node).unwrap().data;
+            (7 - row + 7 - col) as u32
+        };
+
+        let (astar_route, astar_cost) = graph
+            .astar_path_to(start, target, manhattan)
+            .unwrap()
+            .unwrap();
+        let (_, dijkstra_cost) = graph.shortest_path_to(start, target).unwrap().unwrap();
+
+        assert_eq!(astar_cost, dijkstra_cost);
+        assert_eq!(astar_route.first(), Some(&start));
+        assert_eq!(astar_route.last(), Some(&target));
+    }
+
+    /// A heuristic that always estimates zero is admissible, so A* must still be correct.
+    #[test]
+    fn test_a_zero_heuristic_reduces_to_dijkstra() {
+        let (graph, ids) = grid(5);
+        let start = ids[0][0];
+        let target = ids[4][4];
+
+        let (_, with_zero) = graph.astar_path_to(start, target, |_| 0).unwrap().unwrap();
+        let (_, dijkstra) = graph.shortest_path_to(start, target).unwrap().unwrap();
+        assert_eq!(with_zero, dijkstra);
+    }
+
+    #[test]
+    fn test_astar_reports_an_unreachable_target() {
+        let mut graph = Graph::<u32, u32, ()>::new(true);
+        let a = graph.add_node(0);
+        let b = graph.add_node(1);
+
+        assert_eq!(graph.astar_path_to(a, b, |_| 0).unwrap(), None);
+        assert_eq!(
+            graph.astar_path_to(a, NodeId::from_index(999), |_| 0),
+            Err(ShortestPathError::InvalidTargetNode(NodeId::from_index(
+                999
+            )))
+        );
+    }
+
+    #[test]
+    fn test_astar_rejects_a_negative_weight() {
+        let mut graph = Graph::<i32, u32, ()>::new(true);
+        let a = graph.add_node(0);
+        let b = graph.add_node(1);
+        graph.add_edge(a, b, -3, ()).unwrap();
+
+        assert!(matches!(
+            graph.astar_path_to(a, b, |_| 0),
+            Err(ShortestPathError::NegativeWeight { .. })
+        ));
+    }
+
+    #[test]
+    fn test_astar_from_a_node_to_itself() {
+        let (graph, ids) = grid(3);
+        let start = ids[0][0];
+
+        assert_eq!(
+            graph.astar_path_to(start, start, |_| 0).unwrap(),
+            Some((vec![start], 0))
+        );
     }
 }

@@ -20,8 +20,9 @@ pub mod view;
 
 pub use algo::{
     Bridges, Centrality, CentralityError, CommunityConfig, CommunityDetection,
-    CommunityDetectionError, Connectivity, DominatingSet, Predecessors, ShortestPath,
-    ShortestPathError, TarjanState, Traversal, TraversalError,
+    CommunityDetectionError, Connectivity, DisjointSets, DominatingSet, Predecessors, ShortestPath,
+    ShortestPathError, SpanningTree, TarjanState, TopologicalError, TopologicalSort, Traversal,
+    TraversalError,
 };
 pub use filter::{EdgeFiltered, NodeFiltered};
 pub use io::{DotAttributes, DotStyle, ToDot};
