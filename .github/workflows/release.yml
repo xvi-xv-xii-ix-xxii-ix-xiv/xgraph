@@ -19,17 +19,23 @@ env:
   RUSTDOCFLAGS: -D warnings
 
 jobs:
+  # The whole of CI, run against the tagged commit: every feature combination, the MSRV,
+  # all three platforms, lint, docs, packaging, semver and the advisory database. Invoking
+  # the workflow rather than restating its checks is what makes drift between the two
+  # impossible — 3.0.0 was published while CI was failing, because the release verified
+  # only the default feature set.
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
   verify:
-    name: Verify
+    name: Release metadata
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
 
       - name: Read the version from Cargo.toml
         id: version
@@ -60,20 +66,27 @@ jobs:
             exit 1
           fi
 
-      - name: Formatting
-        run: cargo fmt --all --check
-      - name: Clippy
-        run: cargo clippy --all-features --all-targets -- -D warnings
-      - name: Test
-        run: cargo test --all-features
-      - name: Documentation
-        run: cargo doc --all-features --no-deps
-      - name: Verify the published archive
-        run: cargo package --all-features
+      # crates.io accepts a version once and forever. Refusing here beats discovering it
+      # from a failed publish, or worse, from a successful one.
+      - name: Check the version is not already published
+        run: |
+          declared="${{ steps.version.outputs.version }}"
+          published=$(curl -sS --max-time 30 \
+            -H "User-Agent: xgraph-release-workflow" \
+            "https://crates.io/api/v1/crates/xgraph" \
+            | python3 -c 'import json,sys; d=json.load(sys.stdin); print(" ".join(v["num"] for v in d.get("versions", [])))' \
+            || echo "")
+          echo "already on crates.io: ${published:-<none>}"
+          for existing in $published; do
+            if [ "$existing" = "$declared" ]; then
+              echo "::error::$declared is already published and cannot be replaced"
+              exit 1
+            fi
+          done
 
   publish:
     name: Publish to crates.io
-    needs: verify
+    needs: [ci, verify]
     runs-on: ubuntu-latest
     # A manual run defaults to a dry run; only a tag publishes for real.
     if: startsWith(github.ref, 'refs/tags/') || inputs.dry_run == false

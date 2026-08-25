@@ -6,6 +6,10 @@ on:
     tags-ignore: ["**"] # tags are handled by release.yml
   pull_request:
   workflow_dispatch:
+  # Callable by release.yml, so a release runs exactly these checks rather than a copy of
+  # them that can drift. 3.0.0 was published while this workflow was failing, because the
+  # release only checked the default feature set.
+  workflow_call:
 
 # A newer push to the same branch supersedes the run in progress.
 concurrency:
