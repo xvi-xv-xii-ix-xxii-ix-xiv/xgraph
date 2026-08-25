@@ -70,6 +70,16 @@ impl std::fmt::Display for DominatingSetError {
 
 impl std::error::Error for DominatingSetError {}
 
+impl From<crate::core::TraversalError> for DominatingSetError {
+    fn from(error: crate::core::TraversalError) -> Self {
+        match error {
+            crate::core::TraversalError::InvalidNode(id) => {
+                DominatingSetError::InvalidNeighborNode(id)
+            }
+        }
+    }
+}
+
 /// Trait for finding dominating sets in graphs.
 ///
 /// Defines a method to compute a dominating set, ensuring every vertex is either in the set
@@ -91,6 +101,11 @@ impl std::error::Error for DominatingSetError {}
 /// let dominating_set = graph.find_dominating_set().unwrap();
 /// assert!(dominating_set.len() == 1 && dominating_set.contains(&0)); // Center node dominates all
 /// ```
+#[deprecated(
+    since = "3.0.0",
+    note = "superseded by `xgraph::core::DominatingSet`, which is implemented for every \
+            graph view and can also verify a candidate set with `is_dominating_set`"
+)]
 pub trait DominatingSetFinder {
     /// Finds a dominating set in the graph.
     ///
@@ -119,6 +134,7 @@ pub trait DominatingSetFinder {
     fn find_dominating_set(&self) -> Result<HashSet<usize>, DominatingSetError>;
 }
 
+#[allow(deprecated)]
 impl<W, N, E> DominatingSetFinder for Graph<W, N, E>
 where
     W: Copy + Default + PartialEq,
@@ -126,36 +142,12 @@ where
     E: Clone + Default + Debug,
 {
     fn find_dominating_set(&self) -> Result<HashSet<usize>, DominatingSetError> {
-        let mut dominating_set = HashSet::new();
-        let mut covered = HashSet::new();
-
-        // Check neighbors for validity before sorting
-        for node in self.all_nodes().map(|(id, _)| id) {
-            for (neighbor, _) in self.get_neighbors(node) {
-                if !self.nodes.contains(neighbor) {
-                    return Err(DominatingSetError::InvalidNeighborNode(neighbor));
-                }
-            }
-        }
-
-        // Sort nodes by degree (descending) using a key that subtracts from MAX to reverse order
-        let mut nodes: Vec<_> = self.all_nodes().map(|(id, _)| id).collect();
-        nodes.sort_by_cached_key(|&node| usize::MAX - self.get_neighbors(node).len());
-
-        for node in nodes {
-            if !covered.contains(&node) {
-                dominating_set.insert(node);
-                covered.insert(node);
-                for (neighbor, _) in self.get_neighbors(node) {
-                    covered.insert(neighbor); // Already validated above
-                }
-            }
-        }
-        Ok(dominating_set)
+        crate::core::DominatingSet::dominating_set(self).map_err(DominatingSetError::from)
     }
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::*;
 

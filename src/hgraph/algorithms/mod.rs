@@ -16,4 +16,5 @@ pub use h_leiden_clustering::HeteroCommunityDetection;
 #[allow(deprecated)]
 pub use h_search::HeteroSearch;
 pub use h_shortest_path::HeteroShortestPath;
+#[allow(deprecated)]
 pub use h_wiedemann_ford::HeteroDominatingSetFinder;

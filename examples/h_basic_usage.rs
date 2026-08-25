@@ -26,7 +26,7 @@ use xgraph::core::Traversal;
 #[cfg(feature = "hgraph")]
 use xgraph::hgraph::algorithms::h_shortest_path::HeteroShortestPath;
 #[cfg(feature = "hgraph")]
-use xgraph::hgraph::algorithms::h_wiedemann_ford::HeteroDominatingSetFinder;
+use xgraph::core::DominatingSet;
 #[cfg(feature = "hgraph")]
 use xgraph::hgraph::conversion::h_graph_conversion::GraphConversion;
 #[cfg(feature = "hgraph")]
@@ -635,7 +635,7 @@ fn calculate_density(nodes: usize, edges: usize, directed: bool) -> f64 {
 #[cfg(feature = "hgraph")]
 fn print_wiedemann_ford(graph: &mut HeterogeneousGraph<WeightType, City, Route>) {
     println!("\nWiedemann-Ford Dominating Set:");
-    match graph.find_dominating_set() {
+    match graph.dominating_set() {
         Ok(dominating_set) => println!("  Dominating set (all edges): {:?}", dominating_set),
         Err(e) => println!("  Error computing dominating set: {}", e),
     }
@@ -701,7 +701,8 @@ fn analyze_by_edge_types(graph: &mut HeterogeneousGraph<WeightType, City, Route>
             Err(e) => println!("    Error detecting communities: {}", e),
         }
 
-        match graph.find_dominating_set_by_types(&edge_type) {
+        // Restricted to one kind of route by filtering the view, not by a separate method.
+        match graph.of_edge_data(&edge_type).dominating_set() {
             Ok(dominating_set) => {
                 println!("  Dominating Set:");
                 println!("    Nodes: {:?}", dominating_set);

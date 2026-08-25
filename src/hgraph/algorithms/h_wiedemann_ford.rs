@@ -32,12 +32,28 @@ use std::hash::Hash;
 pub enum DominatingSetError {
     /// Indicates an edge referenced in the graph does not exist.
     InvalidEdgeReference(usize),
+    /// Indicates a node referenced in the graph does not exist.
+    InvalidNodeReference(usize),
+}
+
+#[cfg(feature = "hgraph")]
+impl From<crate::core::TraversalError> for DominatingSetError {
+    fn from(error: crate::core::TraversalError) -> Self {
+        match error {
+            crate::core::TraversalError::InvalidNode(id) => {
+                DominatingSetError::InvalidNodeReference(id)
+            }
+        }
+    }
 }
 
 #[cfg(feature = "hgraph")]
 impl std::fmt::Display for DominatingSetError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            DominatingSetError::InvalidNodeReference(id) => {
+                write!(f, "Invalid node reference: node ID {} not found", id)
+            }
             DominatingSetError::InvalidEdgeReference(id) => {
                 write!(f, "Invalid edge reference: edge ID {} not found", id)
             }
@@ -59,6 +75,11 @@ pub type Result<T> = std::result::Result<T, DominatingSetError>;
 ///
 /// Provides methods to compute dominating sets using a greedy heuristic, with support for
 /// edge type filtering. Methods return a `Result` to handle potential errors gracefully.
+#[deprecated(
+    since = "3.0.0",
+    note = "superseded by `xgraph::core::DominatingSet`; `find_dominating_set_by_types` \
+            becomes `graph.of_edge_data(&[..]).dominating_set()`"
+)]
 pub trait HeteroDominatingSetFinder<W, N, E>
 where
     W: Copy + Default + PartialEq + Debug,
@@ -96,6 +117,8 @@ where
 }
 
 #[cfg(feature = "hgraph")]
+#[cfg(feature = "hgraph")]
+#[allow(deprecated)]
 impl<W, N, E> HeteroDominatingSetFinder<W, N, E> for HeterogeneousGraph<W, N, E>
 where
     W: Copy + Default + PartialEq + Debug,
@@ -103,86 +126,28 @@ where
     E: Clone + Default + Debug + crate::hgraph::h_edge::EdgeType + PartialEq,
 {
     fn find_dominating_set(&self) -> Result<HashSet<usize>> {
-        // Empty list means consider all edges
+        // An empty type list has always meant "every edge".
         self.find_dominating_set_by_types(&[])
     }
 
     fn find_dominating_set_by_types(&self, allowed_edge_types: &[E]) -> Result<HashSet<usize>> {
-        let mut dominating_set = HashSet::new();
-        let mut covered = HashSet::new();
-
-        // Step 1: Collect nodes with non-zero degree based on allowed edge types
-        let mut nodes_with_degree: Vec<(usize, usize)> = self
-            .nodes
-            .iter()
-            .map(|(id, _)| {
-                let degree = self
-                    .get_neighbors(id)
-                    .iter()
-                    .filter(|(_, edges)| {
-                        edges.iter().any(|(edge_id, _)| {
-                            if let Some(edge) = self.edges.get(*edge_id) {
-                                allowed_edge_types.is_empty()
-                                    || allowed_edge_types.contains(&edge.data)
-                            } else {
-                                false
-                            }
-                        })
-                    })
-                    .count();
-                (id, degree)
-            })
-            .filter(|&(_, degree)| degree > 0) // Only nodes with relevant edges
+        // This search has always ignored nodes left with no edge of the chosen types, so a
+        // node filter is composed onto the edge filter to say exactly that. Without it an
+        // isolated node would join the set, since nothing else can dominate it.
+        let by_data = self.of_edge_data(allowed_edge_types);
+        let connected: HashSet<usize> = crate::core::GraphView::node_ids(&by_data)
+            .filter(|&node| crate::core::GraphView::links(&by_data, node).next().is_some())
             .collect();
+        let induced = crate::core::NodeFiltered::new(&by_data, move |node| {
+            connected.contains(&node)
+        });
 
-        // Sort by decreasing degree for greedy selection
-        nodes_with_degree.sort_by_key(|&(_, degree)| std::cmp::Reverse(degree));
-
-        // Step 2: Greedily cover connected nodes
-        for (node, _) in &nodes_with_degree {
-            let neighbors: HashSet<usize> = self
-                .get_neighbors(*node)
-                .iter()
-                .filter(|(_, edges)| {
-                    edges.iter().any(|(edge_id, _)| {
-                        match self.edges.get(*edge_id) {
-                            Some(edge) => {
-                                allowed_edge_types.is_empty()
-                                    || allowed_edge_types.contains(&edge.data)
-                            }
-                            None => false, // Will trigger error later if needed
-                        }
-                    })
-                })
-                .map(|(n, _)| *n)
-                .collect();
-
-            // Check for invalid edge references
-            for &(edge_id, _) in self
-                .get_neighbors(*node)
-                .iter()
-                .flat_map(|(_, edges)| edges)
-            {
-                if self.edges.get(edge_id).is_none() {
-                    return Err(DominatingSetError::InvalidEdgeReference(edge_id));
-                }
-            }
-
-            // Add node if it or any neighbor is uncovered
-            if !covered.contains(node) || neighbors.iter().any(|n| !covered.contains(n)) {
-                dominating_set.insert(*node);
-                covered.insert(*node);
-                for neighbor in neighbors {
-                    covered.insert(neighbor);
-                }
-            }
-        }
-
-        Ok(dominating_set)
+        crate::core::DominatingSet::dominating_set(&induced).map_err(DominatingSetError::from)
     }
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 #[cfg(feature = "hgraph")]
 mod tests {
     use super::*;

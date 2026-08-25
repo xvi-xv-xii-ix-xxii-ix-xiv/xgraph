@@ -16,4 +16,5 @@ pub use leiden_clustering::CommunityDetection;
 #[allow(deprecated)]
 pub use search::Search;
 pub use shortest_path::ShortestPath;
+#[allow(deprecated)]
 pub use wiedemann_ford::DominatingSetFinder;

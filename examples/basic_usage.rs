@@ -37,7 +37,7 @@ use xgraph::core::Bridges;
 use xgraph::core::Centrality;
 use xgraph::core::Connectivity;
 use xgraph::graph::algorithms::leiden_clustering::{CommunityConfig, CommunityDetection};
-use xgraph::graph::algorithms::wiedemann_ford::DominatingSetFinder;
+use xgraph::core::DominatingSet;
 use xgraph::graph::conversion::GraphConversion;
 use xgraph::graph::CsvIO;
 use xgraph::core::Traversal;
@@ -69,7 +69,7 @@ pub enum GraphAnalysisError {
     /// Indicates a failure in graph conversion (e.g., during IO operations).
     ConversionError(xgraph::graph::conversion::graph_conversion::GraphConversionError),
     /// Indicates a failure in dominating set computation.
-    DominatingSetError(xgraph::graph::algorithms::wiedemann_ford::DominatingSetError),
+    DominatingSetError(xgraph::core::TraversalError),
 }
 
 impl std::fmt::Display for GraphAnalysisError {
@@ -467,7 +467,7 @@ fn calculate_density(nodes: usize, edges: usize, directed: bool) -> f64 {
 /// - `Err(GraphAnalysisError)`: If dominating set computation fails.
 fn print_wiedemann_ford(graph: &mut Graph<WeightType, (), ()>) -> Result<(), GraphAnalysisError> {
     let dominating_set = graph
-        .find_dominating_set()
+        .dominating_set()
         .map_err(GraphAnalysisError::DominatingSetError)?;
     println!("\n[Wiedemann-Ford: Dominating Set]");
     println!("Dominating set: {:?}", dominating_set);
