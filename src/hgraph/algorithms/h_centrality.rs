@@ -6,6 +6,8 @@
 //! The centrality measures include degree, betweenness, closeness, eigenvector, PageRank, and Katz centrality.
 
 #[cfg(feature = "hgraph")]
+use crate::core::view::NodeId;
+#[cfg(feature = "hgraph")]
 use crate::hgraph::h_graph::HeterogeneousGraph;
 #[cfg(feature = "hgraph")]
 use std::collections::HashMap;
@@ -43,10 +45,10 @@ impl From<crate::core::CentralityError> for CentralityError {
 pub enum CentralityError {
     /// Indicates an edge referenced in the graph does not exist.
     #[error("Invalid edge reference: edge ID {0} not found")]
-    InvalidEdgeReference(usize),
+    InvalidEdgeReference(NodeId),
     /// Indicates a node referenced in the graph does not exist.
     #[error("Invalid node reference: node ID {0} not found")]
-    InvalidNodeReference(usize),
+    InvalidNodeReference(NodeId),
     /// Indicates a parameter outside the range the measure is defined for.
     #[error("Parameter `{name}` is {value}, expected {expected}")]
     InvalidParameter {
@@ -84,7 +86,7 @@ pub trait HeteroCentrality<W, N, E> {
     ///
     /// # Returns
     /// A `Result` containing a `HashMap` mapping node IDs to their degree centrality values.
-    fn degree_centrality(&self) -> Result<HashMap<usize, usize>>;
+    fn degree_centrality(&self) -> Result<HashMap<NodeId, usize>>;
 
     /// Computes the degree centrality for each node, considering only specified edge types.
     ///
@@ -93,7 +95,7 @@ pub trait HeteroCentrality<W, N, E> {
     ///
     /// # Returns
     /// A `Result` containing a `HashMap` mapping node IDs to their degree centrality values.
-    fn degree_centrality_by_types(&self, edge_types: &[&str]) -> Result<HashMap<usize, usize>>;
+    fn degree_centrality_by_types(&self, edge_types: &[&str]) -> Result<HashMap<NodeId, usize>>;
 
     /// Computes the betweenness centrality for each node.
     ///
@@ -102,7 +104,7 @@ pub trait HeteroCentrality<W, N, E> {
     ///
     /// # Returns
     /// A `Result` containing a `HashMap` mapping node IDs to their betweenness centrality values.
-    fn betweenness_centrality(&self) -> Result<HashMap<usize, f64>>;
+    fn betweenness_centrality(&self) -> Result<HashMap<NodeId, f64>>;
 
     /// Computes the betweenness centrality for each node, considering only specified edge types.
     ///
@@ -111,7 +113,7 @@ pub trait HeteroCentrality<W, N, E> {
     ///
     /// # Returns
     /// A `Result` containing a `HashMap` mapping node IDs to their betweenness centrality values.
-    fn betweenness_centrality_by_types(&self, edge_types: &[&str]) -> Result<HashMap<usize, f64>>;
+    fn betweenness_centrality_by_types(&self, edge_types: &[&str]) -> Result<HashMap<NodeId, f64>>;
 
     /// Computes the closeness centrality for each node.
     ///
@@ -120,7 +122,7 @@ pub trait HeteroCentrality<W, N, E> {
     ///
     /// # Returns
     /// A `Result` containing a `HashMap` mapping node IDs to their closeness centrality values.
-    fn closeness_centrality(&self) -> Result<HashMap<usize, f64>>;
+    fn closeness_centrality(&self) -> Result<HashMap<NodeId, f64>>;
 
     /// Computes the closeness centrality for each node, considering only specified edge types.
     ///
@@ -129,7 +131,7 @@ pub trait HeteroCentrality<W, N, E> {
     ///
     /// # Returns
     /// A `Result` containing a `HashMap` mapping node IDs to their closeness centrality values.
-    fn closeness_centrality_by_types(&self, edge_types: &[&str]) -> Result<HashMap<usize, f64>>;
+    fn closeness_centrality_by_types(&self, edge_types: &[&str]) -> Result<HashMap<NodeId, f64>>;
 
     /// Computes the eigenvector centrality for each node.
     ///
@@ -146,7 +148,7 @@ pub trait HeteroCentrality<W, N, E> {
         &self,
         max_iter: usize,
         tolerance: f64,
-    ) -> Result<HashMap<usize, f64>>;
+    ) -> Result<HashMap<NodeId, f64>>;
 
     /// Computes the eigenvector centrality for each node, considering only specified edge types.
     ///
@@ -162,7 +164,7 @@ pub trait HeteroCentrality<W, N, E> {
         edge_types: &[&str],
         max_iter: usize,
         tolerance: f64,
-    ) -> Result<HashMap<usize, f64>>;
+    ) -> Result<HashMap<NodeId, f64>>;
 
     /// Computes the PageRank centrality for each node.
     ///
@@ -181,7 +183,7 @@ pub trait HeteroCentrality<W, N, E> {
         damping: f64,
         max_iter: usize,
         tolerance: f64,
-    ) -> Result<HashMap<usize, f64>>;
+    ) -> Result<HashMap<NodeId, f64>>;
 
     /// Computes the PageRank centrality for each node, considering only specified edge types.
     ///
@@ -199,7 +201,7 @@ pub trait HeteroCentrality<W, N, E> {
         damping: f64,
         max_iter: usize,
         tolerance: f64,
-    ) -> Result<HashMap<usize, f64>>;
+    ) -> Result<HashMap<NodeId, f64>>;
 
     /// Computes the Katz centrality for each node.
     ///
@@ -220,7 +222,7 @@ pub trait HeteroCentrality<W, N, E> {
         beta: f64,
         max_iter: usize,
         tolerance: f64,
-    ) -> Result<HashMap<usize, f64>>;
+    ) -> Result<HashMap<NodeId, f64>>;
 
     /// Computes the Katz centrality for each node, considering only specified edge types.
     ///
@@ -240,7 +242,7 @@ pub trait HeteroCentrality<W, N, E> {
         beta: f64,
         max_iter: usize,
         tolerance: f64,
-    ) -> Result<HashMap<usize, f64>>;
+    ) -> Result<HashMap<NodeId, f64>>;
 }
 
 #[cfg(feature = "hgraph")]
@@ -252,27 +254,27 @@ where
     N: Clone + Eq + Hash + Debug + crate::hgraph::h_node::NodeType,
     E: Clone + Default + Debug + crate::hgraph::h_edge::EdgeType,
 {
-    fn degree_centrality(&self) -> Result<HashMap<usize, usize>> {
+    fn degree_centrality(&self) -> Result<HashMap<NodeId, usize>> {
         Ok(crate::core::Centrality::degree_centrality(self))
     }
 
-    fn degree_centrality_by_types(&self, edge_types: &[&str]) -> Result<HashMap<usize, usize>> {
+    fn degree_centrality_by_types(&self, edge_types: &[&str]) -> Result<HashMap<NodeId, usize>> {
         Ok(crate::core::Centrality::degree_centrality(
             &self.of_edge_kinds(edge_types),
         ))
     }
 
-    fn betweenness_centrality(&self) -> Result<HashMap<usize, f64>> {
+    fn betweenness_centrality(&self) -> Result<HashMap<NodeId, f64>> {
         crate::core::Centrality::betweenness_centrality(self).map_err(CentralityError::from)
     }
 
-    fn betweenness_centrality_by_types(&self, edge_types: &[&str]) -> Result<HashMap<usize, f64>> {
+    fn betweenness_centrality_by_types(&self, edge_types: &[&str]) -> Result<HashMap<NodeId, f64>> {
         // This measure has always been reported over the subgraph *induced* by the chosen
         // edge types: nodes left with no edge of those types drop out entirely, and the
         // normalisation counts only the nodes that remain. Composing a node filter on top
         // of the edge filter says exactly that, with no algorithm of its own.
         let by_kind = self.of_edge_kinds(edge_types);
-        let connected: std::collections::HashSet<usize> =
+        let connected: std::collections::HashSet<NodeId> =
             crate::core::GraphView::node_ids(&by_kind)
                 .filter(|&node| {
                     crate::core::GraphView::links(&by_kind, node)
@@ -286,11 +288,11 @@ where
         crate::core::Centrality::betweenness_centrality(&induced).map_err(CentralityError::from)
     }
 
-    fn closeness_centrality(&self) -> Result<HashMap<usize, f64>> {
+    fn closeness_centrality(&self) -> Result<HashMap<NodeId, f64>> {
         crate::core::Centrality::closeness_centrality(self).map_err(CentralityError::from)
     }
 
-    fn closeness_centrality_by_types(&self, edge_types: &[&str]) -> Result<HashMap<usize, f64>> {
+    fn closeness_centrality_by_types(&self, edge_types: &[&str]) -> Result<HashMap<NodeId, f64>> {
         crate::core::Centrality::closeness_centrality(&self.of_edge_kinds(edge_types))
             .map_err(CentralityError::from)
     }
@@ -299,7 +301,7 @@ where
         &self,
         max_iter: usize,
         tolerance: f64,
-    ) -> Result<HashMap<usize, f64>> {
+    ) -> Result<HashMap<NodeId, f64>> {
         crate::core::Centrality::eigenvector_centrality(self, max_iter, tolerance)
             .map_err(CentralityError::from)
     }
@@ -309,7 +311,7 @@ where
         edge_types: &[&str],
         max_iter: usize,
         tolerance: f64,
-    ) -> Result<HashMap<usize, f64>> {
+    ) -> Result<HashMap<NodeId, f64>> {
         crate::core::Centrality::eigenvector_centrality(
             &self.of_edge_kinds(edge_types),
             max_iter,
@@ -323,7 +325,7 @@ where
         damping: f64,
         max_iter: usize,
         tolerance: f64,
-    ) -> Result<HashMap<usize, f64>> {
+    ) -> Result<HashMap<NodeId, f64>> {
         crate::core::Centrality::pagerank(self, damping, max_iter, tolerance)
             .map_err(CentralityError::from)
     }
@@ -334,7 +336,7 @@ where
         damping: f64,
         max_iter: usize,
         tolerance: f64,
-    ) -> Result<HashMap<usize, f64>> {
+    ) -> Result<HashMap<NodeId, f64>> {
         crate::core::Centrality::pagerank(
             &self.of_edge_kinds(edge_types),
             damping,
@@ -350,7 +352,7 @@ where
         beta: f64,
         max_iter: usize,
         tolerance: f64,
-    ) -> Result<HashMap<usize, f64>> {
+    ) -> Result<HashMap<NodeId, f64>> {
         crate::core::Centrality::katz_centrality(self, alpha, beta, max_iter, tolerance)
             .map_err(CentralityError::from)
     }
@@ -362,7 +364,7 @@ where
         beta: f64,
         max_iter: usize,
         tolerance: f64,
-    ) -> Result<HashMap<usize, f64>> {
+    ) -> Result<HashMap<NodeId, f64>> {
         crate::core::Centrality::katz_centrality(
             &self.of_edge_kinds(edge_types),
             alpha,
@@ -379,6 +381,7 @@ where
 #[cfg(feature = "hgraph")]
 mod tests {
     use super::*;
+
     use crate::hgraph::h_edge::EdgeType;
     use crate::hgraph::h_node::NodeType;
     use float_cmp::approx_eq;

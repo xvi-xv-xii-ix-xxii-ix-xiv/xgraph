@@ -317,8 +317,8 @@ mod tests {
         assert!(!graph.has_path(nodes[2], nodes[0]).unwrap());
         assert!(graph.has_path(nodes[1], nodes[1]).unwrap());
         assert_eq!(
-            graph.has_path(nodes[0], 999),
-            Err(TraversalError::InvalidNode(999))
+            graph.has_path(nodes[0], NodeId::from_index(999)),
+            Err(TraversalError::InvalidNode(NodeId::from_index(999)))
         );
     }
 

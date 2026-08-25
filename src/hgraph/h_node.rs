@@ -2,11 +2,7 @@ use std::collections::HashMap;
 use std::fmt::Debug;
 use std::hash::Hash;
 
-/// Type alias for node identifiers in the graph.
-pub type NodeId = usize;
-
-/// Type alias for edge identifiers in the graph.
-pub type EdgeId = usize;
+pub use crate::core::view::{EdgeId, NodeId};
 
 /// Trait defining the requirements for node data types in a heterogeneous graph.
 ///
@@ -65,6 +61,7 @@ pub trait NodeType: Clone + Eq + Hash + Debug {
 ///
 /// # Examples
 /// ```rust
+/// use xgraph::core::{EdgeId, NodeId};
 /// use xgraph::hgraph::h_node::{HNode, NodeType};
 /// use std::collections::HashMap;
 ///
@@ -75,11 +72,11 @@ pub trait NodeType: Clone + Eq + Hash + Debug {
 /// }
 ///
 /// let mut node: HNode<f64, City> = HNode::new(City("London".to_string()));
-/// node.add_neighbor(1, 0, 100.0); // Add neighbor with edge ID 0 and weight 100.0
+/// node.add_neighbor(NodeId::from_index(1), EdgeId::from_index(0), 100.0); // Add neighbor with edge ID 0 and weight 100.0
 /// node.attributes.insert("population".to_string(), "9000000".to_string());
 ///
 /// assert_eq!(node.data.as_string(), "London");
-/// assert_eq!(node.neighbors[0], (1, vec![(0, 100.0)]));
+/// assert_eq!(node.neighbors[0].0.index(), 1);
 /// assert_eq!(node.attributes.get("population"), Some(&"9000000".to_string()));
 /// ```
 #[derive(Debug, Clone)]
@@ -199,6 +196,7 @@ impl NodeType for u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::view::{EdgeId, NodeId};
 
     /// A simple test node type for use in tests.
     #[derive(Clone, Eq, PartialEq, Hash, Debug)]
@@ -225,18 +223,33 @@ mod tests {
         let mut node: HNode<u32, TestNode> = HNode::new(TestNode("Node1".to_string()));
 
         // Add first edge to neighbor 2
-        node.add_neighbor(2, 0, 10);
-        assert_eq!(node.neighbors, vec![(2, vec![(0, 10)])]);
-
-        // Add second edge to the same neighbor
-        node.add_neighbor(2, 1, 20);
-        assert_eq!(node.neighbors, vec![(2, vec![(0, 10), (1, 20)])]);
-
-        // Add edge to a different neighbor
-        node.add_neighbor(3, 2, 30);
+        node.add_neighbor(NodeId::from_index(2), EdgeId::from_index(0), 10);
         assert_eq!(
             node.neighbors,
-            vec![(2, vec![(0, 10), (1, 20)]), (3, vec![(2, 30)])]
+            vec![(NodeId::from_index(2), vec![(EdgeId::from_index(0), 10)])]
+        );
+
+        // Add second edge to the same neighbor
+        node.add_neighbor(NodeId::from_index(2), EdgeId::from_index(1), 20);
+        assert_eq!(
+            node.neighbors,
+            vec![(
+                NodeId::from_index(2),
+                vec![(EdgeId::from_index(0), 10), (EdgeId::from_index(1), 20)]
+            )]
+        );
+
+        // Add edge to a different neighbor
+        node.add_neighbor(NodeId::from_index(3), EdgeId::from_index(2), 30);
+        assert_eq!(
+            node.neighbors,
+            vec![
+                (
+                    NodeId::from_index(2),
+                    vec![(EdgeId::from_index(0), 10), (EdgeId::from_index(1), 20)]
+                ),
+                (NodeId::from_index(3), vec![(EdgeId::from_index(2), 30)])
+            ]
         );
     }
 
@@ -246,21 +259,30 @@ mod tests {
         let mut node: HNode<f64, TestNode> = HNode::new(TestNode("Node1".to_string()));
 
         // Add multiple edges to neighbor 2
-        node.add_neighbor(2, 0, 1.0);
-        node.add_neighbor(2, 1, 2.0);
-        node.add_neighbor(3, 2, 3.0);
+        node.add_neighbor(NodeId::from_index(2), EdgeId::from_index(0), 1.0);
+        node.add_neighbor(NodeId::from_index(2), EdgeId::from_index(1), 2.0);
+        node.add_neighbor(NodeId::from_index(3), EdgeId::from_index(2), 3.0);
 
         // Remove edge with ID 1 from neighbor 2
-        node.remove_edge(2, 1);
-        assert_eq!(node.neighbors[0], (2, vec![(0, 1.0)]));
-        assert_eq!(node.neighbors[1], (3, vec![(2, 3.0)]));
+        node.remove_edge(NodeId::from_index(2), EdgeId::from_index(1));
+        assert_eq!(
+            node.neighbors[0],
+            (NodeId::from_index(2), vec![(EdgeId::from_index(0), 1.0)])
+        );
+        assert_eq!(
+            node.neighbors[1],
+            (NodeId::from_index(3), vec![(EdgeId::from_index(2), 3.0)])
+        );
 
         // Remove non-existent edge (no change expected)
-        node.remove_edge(2, 99);
-        assert_eq!(node.neighbors[0], (2, vec![(0, 1.0)]));
+        node.remove_edge(NodeId::from_index(2), EdgeId::from_index(99));
+        assert_eq!(
+            node.neighbors[0],
+            (NodeId::from_index(2), vec![(EdgeId::from_index(0), 1.0)])
+        );
 
         // Remove edge from non-existent neighbor (no panic expected)
-        node.remove_edge(4, 0);
+        node.remove_edge(NodeId::from_index(4), EdgeId::from_index(0));
         assert_eq!(node.neighbors.len(), 2);
     }
 

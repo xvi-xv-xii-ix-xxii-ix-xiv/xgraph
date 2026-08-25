@@ -13,6 +13,8 @@
 //! ```
 
 #[cfg(feature = "hgraph")]
+use crate::core::view::NodeId;
+#[cfg(feature = "hgraph")]
 use crate::hgraph::h_graph::HeterogeneousGraph;
 #[cfg(feature = "hgraph")]
 use std::hash::Hash;
@@ -29,9 +31,9 @@ pub enum GraphConversionError {
     #[error("Failed to add edge from {from} to {to}: {message}")]
     EdgeAdditionError {
         /// The source node ID.
-        from: usize,
+        from: NodeId,
         /// The target node ID.
-        to: usize,
+        to: NodeId,
         /// The error message.
         message: String,
     },

@@ -1,4 +1,5 @@
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use xgraph::core::NodeId;
 use xgraph::core::ShortestPath;
 use xgraph::graph::graph::Graph;
 
@@ -8,7 +9,7 @@ fn benchmark_large_graph(c: &mut Criterion) {
     for i in 0..10_000 {
         graph.add_node(i);
         if i > 0 {
-            let _ = graph.add_edge(i - 1, i, 1, ());
+            let _ = graph.add_edge(NodeId::from_index(i - 1), NodeId::from_index(i), 1, ());
         }
     }
 
@@ -22,7 +23,7 @@ fn benchmark_large_graph(c: &mut Criterion) {
     c.bench_function("large graph dijkstra 10,000 nodes", |b| {
         b.iter(|| {
             // Вызываем алгоритм Dijkstra для поиска кратчайшего пути
-            let _ = black_box(graph.dijkstra(0));
+            let _ = black_box(graph.dijkstra(NodeId::from_index(0)));
         });
     });
 }

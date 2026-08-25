@@ -44,6 +44,7 @@
 //! assert_eq!(graph.nodes.len(), 2);
 //! ```
 
+use crate::core::view::NodeId;
 use crate::graph::graph::Graph;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -326,7 +327,8 @@ where
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Empty nodes file"))?;
         let attr_keys: Vec<String> = header.iter().skip(2).cloned().collect();
 
-        let mut id_map: HashMap<usize, usize> = HashMap::new();
+        // File IDs are plain integers; the graph issues identifiers of its own.
+        let mut id_map: HashMap<usize, NodeId> = HashMap::new();
         for parts in rows {
             let original_id: usize = parts
                 .first()
@@ -400,8 +402,14 @@ where
                 )
             })?;
 
-            let from = id_map.get(&from_raw).copied().unwrap_or(from_raw);
-            let to = id_map.get(&to_raw).copied().unwrap_or(to_raw);
+            let from = id_map
+                .get(&from_raw)
+                .copied()
+                .unwrap_or_else(|| NodeId::from_index(from_raw));
+            let to = id_map
+                .get(&to_raw)
+                .copied()
+                .unwrap_or_else(|| NodeId::from_index(to_raw));
 
             graph.add_edge(from, to, weight, data).map_err(|e| {
                 io::Error::new(

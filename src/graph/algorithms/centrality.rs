@@ -26,6 +26,7 @@
 //! let closeness = graph.closeness_centrality().unwrap();
 //! ```
 
+use crate::core::view::NodeId;
 use crate::core::CentralityError as CoreCentralityError;
 use crate::graph::graph::Graph;
 use std::collections::HashMap;
@@ -37,7 +38,7 @@ use std::hash::Hash;
 pub enum CentralityError {
     /// Indicates an invalid node was encountered during computation.
     #[error("Invalid node reference: node ID {0} not found")]
-    InvalidNode(usize),
+    InvalidNode(NodeId),
     /// Indicates an overflow occurred during distance calculation.
     #[error("Distance calculation overflowed")]
     DistanceOverflow,
@@ -88,9 +89,9 @@ pub trait Centrality<W, N, E> {
     /// Higher values indicate more connected nodes.
     ///
     /// # Returns
-    /// - `Ok(HashMap<usize, usize>)`: Mapping of node IDs to their degree centrality scores
+    /// - `Ok(HashMap<NodeId, usize>)`: Mapping of node IDs to their degree centrality scores
     /// - `Err(CentralityError)`: If computation fails due to invalid nodes
-    fn degree_centrality(&self) -> Result<HashMap<usize, usize>, CentralityError>;
+    fn degree_centrality(&self) -> Result<HashMap<NodeId, usize>, CentralityError>;
 
     /// Calculates betweenness centrality for all nodes
     ///
@@ -99,9 +100,9 @@ pub trait Centrality<W, N, E> {
     /// Scores are normalized to the range [0, 1].
     ///
     /// # Returns
-    /// - `Ok(HashMap<usize, f64>)`: Mapping of node IDs to their normalized betweenness scores
+    /// - `Ok(HashMap<NodeId, f64>)`: Mapping of node IDs to their normalized betweenness scores
     /// - `Err(CentralityError)`: If computation fails
-    fn betweenness_centrality(&self) -> Result<HashMap<usize, f64>, CentralityError>;
+    fn betweenness_centrality(&self) -> Result<HashMap<NodeId, f64>, CentralityError>;
 
     /// Calculates closeness centrality for all nodes
     ///
@@ -109,9 +110,9 @@ pub trait Centrality<W, N, E> {
     /// to all other nodes. Higher values indicate more central positions.
     ///
     /// # Returns
-    /// - `Ok(HashMap<usize, f64>)`: Mapping of node IDs to their closeness scores
+    /// - `Ok(HashMap<NodeId, f64>)`: Mapping of node IDs to their closeness scores
     /// - `Err(CentralityError)`: If computation fails due to overflow or invalid nodes
-    fn closeness_centrality(&self) -> Result<HashMap<usize, f64>, CentralityError>;
+    fn closeness_centrality(&self) -> Result<HashMap<NodeId, f64>, CentralityError>;
 }
 
 #[allow(deprecated)]
@@ -121,15 +122,15 @@ where
     N: Clone + Eq + Hash + Debug,
     E: Clone + Default + Debug,
 {
-    fn degree_centrality(&self) -> Result<HashMap<usize, usize>, CentralityError> {
+    fn degree_centrality(&self) -> Result<HashMap<NodeId, usize>, CentralityError> {
         Ok(crate::core::Centrality::degree_centrality(self))
     }
 
-    fn betweenness_centrality(&self) -> Result<HashMap<usize, f64>, CentralityError> {
+    fn betweenness_centrality(&self) -> Result<HashMap<NodeId, f64>, CentralityError> {
         crate::core::Centrality::betweenness_centrality(self).map_err(CentralityError::from)
     }
 
-    fn closeness_centrality(&self) -> Result<HashMap<usize, f64>, CentralityError> {
+    fn closeness_centrality(&self) -> Result<HashMap<NodeId, f64>, CentralityError> {
         crate::core::Centrality::closeness_centrality(self).map_err(CentralityError::from)
     }
 }
@@ -138,6 +139,7 @@ where
 #[allow(deprecated)]
 mod tests {
     use super::*;
+    use crate::core::view::NodeId;
     use float_cmp::approx_eq;
 
     const TOLERANCE: f64 = 1e-5;
@@ -151,9 +153,9 @@ mod tests {
         let matrix = vec![vec![0, 1, 0], vec![1, 0, 1], vec![0, 1, 0]];
         let graph = Graph::from_adjacency_matrix(&matrix, false, (), ()).unwrap();
         let centrality = graph.degree_centrality().unwrap();
-        assert_eq!(centrality[&0], 1);
-        assert_eq!(centrality[&1], 2);
-        assert_eq!(centrality[&2], 1);
+        assert_eq!(centrality[&NodeId::from_index(0)], 1);
+        assert_eq!(centrality[&NodeId::from_index(1)], 2);
+        assert_eq!(centrality[&NodeId::from_index(2)], 1);
     }
 
     #[test]
@@ -166,7 +168,7 @@ mod tests {
         ];
         let graph = Graph::from_adjacency_matrix(&matrix, false, (), ()).unwrap();
         let betweenness = graph.betweenness_centrality().unwrap();
-        assert_approx_eq(betweenness[&1], 1.0);
+        assert_approx_eq(betweenness[&NodeId::from_index(1)], 1.0);
     }
 
     #[test]
@@ -174,7 +176,7 @@ mod tests {
         let matrix = vec![vec![0, 1, 1], vec![1, 0, 1], vec![1, 1, 0]];
         let graph = Graph::from_adjacency_matrix(&matrix, false, (), ()).unwrap();
         let closeness = graph.closeness_centrality().unwrap();
-        assert_approx_eq(closeness[&0], 1.0);
+        assert_approx_eq(closeness[&NodeId::from_index(0)], 1.0);
     }
 
     #[test]

@@ -22,8 +22,9 @@ use xgraph::core::Connectivity;
 #[cfg(feature = "hgraph")]
 use xgraph::core::DominatingSet;
 #[cfg(feature = "hgraph")]
-use xgraph::core::ShortestPath;
+use xgraph::core::NodeId;
 #[cfg(feature = "hgraph")]
+use xgraph::core::ShortestPath;
 use xgraph::core::Traversal;
 #[cfg(feature = "hgraph")]
 use xgraph::core::{CommunityConfig, CommunityDetection};
@@ -89,7 +90,7 @@ fn create_sample_graph(directed: bool) -> HeterogeneousGraph<WeightType, City, R
         "Bristol",
         "Lindisfarne",
     ];
-    let city_ids: Vec<usize> = cities
+    let city_ids: Vec<NodeId> = cities
         .into_iter()
         .map(|name| graph.add_node(City(name.to_string())))
         .collect();
@@ -176,133 +177,289 @@ fn create_sample_graph(directed: bool) -> HeterogeneousGraph<WeightType, City, R
         .unwrap();
 
     graph
-        .set_node_attribute(0, "type".to_string(), "trade_hub".to_string())
+        .set_node_attribute(
+            NodeId::from_index(0),
+            "type".to_string(),
+            "trade_hub".to_string(),
+        )
         .unwrap();
     graph
-        .set_node_attribute(0, "population".to_string(), "5000".to_string())
+        .set_node_attribute(
+            NodeId::from_index(0),
+            "population".to_string(),
+            "5000".to_string(),
+        )
         .unwrap();
     graph
-        .set_node_attribute(0, "region".to_string(), "Scandinavia".to_string())
-        .unwrap();
-
-    graph
-        .set_node_attribute(1, "type".to_string(), "port".to_string())
-        .unwrap();
-    graph
-        .set_node_attribute(1, "population".to_string(), "3000".to_string())
-        .unwrap();
-    graph
-        .set_node_attribute(1, "region".to_string(), "Scandinavia".to_string())
-        .unwrap();
-
-    graph
-        .set_node_attribute(2, "type".to_string(), "settlement".to_string())
-        .unwrap();
-    graph
-        .set_node_attribute(2, "population".to_string(), "1000".to_string())
-        .unwrap();
-    graph
-        .set_node_attribute(2, "region".to_string(), "Scandinavia".to_string())
+        .set_node_attribute(
+            NodeId::from_index(0),
+            "region".to_string(),
+            "Scandinavia".to_string(),
+        )
         .unwrap();
 
     graph
-        .set_node_attribute(3, "type".to_string(), "port".to_string())
+        .set_node_attribute(
+            NodeId::from_index(1),
+            "type".to_string(),
+            "port".to_string(),
+        )
         .unwrap();
     graph
-        .set_node_attribute(3, "population".to_string(), "1000".to_string())
+        .set_node_attribute(
+            NodeId::from_index(1),
+            "population".to_string(),
+            "3000".to_string(),
+        )
         .unwrap();
     graph
-        .set_node_attribute(3, "region".to_string(), "Ireland".to_string())
-        .unwrap();
-
-    graph
-        .set_node_attribute(4, "type".to_string(), "fortress".to_string())
-        .unwrap();
-    graph
-        .set_node_attribute(4, "population".to_string(), "1000".to_string())
-        .unwrap();
-    graph
-        .set_node_attribute(4, "region".to_string(), "England".to_string())
-        .unwrap();
-
-    graph
-        .set_node_attribute(5, "type".to_string(), "trade_hub".to_string())
-        .unwrap();
-    graph
-        .set_node_attribute(5, "population".to_string(), "1000".to_string())
-        .unwrap();
-    graph
-        .set_node_attribute(5, "region".to_string(), "Scandinavia".to_string())
+        .set_node_attribute(
+            NodeId::from_index(1),
+            "region".to_string(),
+            "Scandinavia".to_string(),
+        )
         .unwrap();
 
     graph
-        .set_node_attribute(6, "type".to_string(), "settlement".to_string())
+        .set_node_attribute(
+            NodeId::from_index(2),
+            "type".to_string(),
+            "settlement".to_string(),
+        )
         .unwrap();
     graph
-        .set_node_attribute(6, "population".to_string(), "1000".to_string())
+        .set_node_attribute(
+            NodeId::from_index(2),
+            "population".to_string(),
+            "1000".to_string(),
+        )
         .unwrap();
     graph
-        .set_node_attribute(6, "region".to_string(), "Scandinavia".to_string())
-        .unwrap();
-
-    graph
-        .set_node_attribute(7, "type".to_string(), "religious_center".to_string())
-        .unwrap();
-    graph
-        .set_node_attribute(7, "population".to_string(), "1000".to_string())
-        .unwrap();
-    graph
-        .set_node_attribute(7, "region".to_string(), "Scandinavia".to_string())
-        .unwrap();
-
-    graph
-        .set_node_attribute(8, "type".to_string(), "trade_hub".to_string())
-        .unwrap();
-    graph
-        .set_node_attribute(8, "population".to_string(), "1000".to_string())
-        .unwrap();
-    graph
-        .set_node_attribute(8, "region".to_string(), "Russia".to_string())
+        .set_node_attribute(
+            NodeId::from_index(2),
+            "region".to_string(),
+            "Scandinavia".to_string(),
+        )
         .unwrap();
 
     graph
-        .set_node_attribute(9, "type".to_string(), "port".to_string())
+        .set_node_attribute(
+            NodeId::from_index(3),
+            "type".to_string(),
+            "port".to_string(),
+        )
         .unwrap();
     graph
-        .set_node_attribute(9, "population".to_string(), "1000".to_string())
+        .set_node_attribute(
+            NodeId::from_index(3),
+            "population".to_string(),
+            "1000".to_string(),
+        )
         .unwrap();
     graph
-        .set_node_attribute(9, "region".to_string(), "Scandinavia".to_string())
-        .unwrap();
-
-    graph
-        .set_node_attribute(10, "type".to_string(), "port".to_string())
-        .unwrap();
-    graph
-        .set_node_attribute(10, "population".to_string(), "7000".to_string())
-        .unwrap();
-    graph
-        .set_node_attribute(10, "region".to_string(), "England".to_string())
-        .unwrap();
-
-    graph
-        .set_node_attribute(11, "type".to_string(), "port".to_string())
-        .unwrap();
-    graph
-        .set_node_attribute(11, "population".to_string(), "3000".to_string())
-        .unwrap();
-    graph
-        .set_node_attribute(11, "region".to_string(), "England".to_string())
+        .set_node_attribute(
+            NodeId::from_index(3),
+            "region".to_string(),
+            "Ireland".to_string(),
+        )
         .unwrap();
 
     graph
-        .set_node_attribute(12, "type".to_string(), "religious_center".to_string())
+        .set_node_attribute(
+            NodeId::from_index(4),
+            "type".to_string(),
+            "fortress".to_string(),
+        )
         .unwrap();
     graph
-        .set_node_attribute(12, "population".to_string(), "500".to_string())
+        .set_node_attribute(
+            NodeId::from_index(4),
+            "population".to_string(),
+            "1000".to_string(),
+        )
         .unwrap();
     graph
-        .set_node_attribute(12, "region".to_string(), "England".to_string())
+        .set_node_attribute(
+            NodeId::from_index(4),
+            "region".to_string(),
+            "England".to_string(),
+        )
+        .unwrap();
+
+    graph
+        .set_node_attribute(
+            NodeId::from_index(5),
+            "type".to_string(),
+            "trade_hub".to_string(),
+        )
+        .unwrap();
+    graph
+        .set_node_attribute(
+            NodeId::from_index(5),
+            "population".to_string(),
+            "1000".to_string(),
+        )
+        .unwrap();
+    graph
+        .set_node_attribute(
+            NodeId::from_index(5),
+            "region".to_string(),
+            "Scandinavia".to_string(),
+        )
+        .unwrap();
+
+    graph
+        .set_node_attribute(
+            NodeId::from_index(6),
+            "type".to_string(),
+            "settlement".to_string(),
+        )
+        .unwrap();
+    graph
+        .set_node_attribute(
+            NodeId::from_index(6),
+            "population".to_string(),
+            "1000".to_string(),
+        )
+        .unwrap();
+    graph
+        .set_node_attribute(
+            NodeId::from_index(6),
+            "region".to_string(),
+            "Scandinavia".to_string(),
+        )
+        .unwrap();
+
+    graph
+        .set_node_attribute(
+            NodeId::from_index(7),
+            "type".to_string(),
+            "religious_center".to_string(),
+        )
+        .unwrap();
+    graph
+        .set_node_attribute(
+            NodeId::from_index(7),
+            "population".to_string(),
+            "1000".to_string(),
+        )
+        .unwrap();
+    graph
+        .set_node_attribute(
+            NodeId::from_index(7),
+            "region".to_string(),
+            "Scandinavia".to_string(),
+        )
+        .unwrap();
+
+    graph
+        .set_node_attribute(
+            NodeId::from_index(8),
+            "type".to_string(),
+            "trade_hub".to_string(),
+        )
+        .unwrap();
+    graph
+        .set_node_attribute(
+            NodeId::from_index(8),
+            "population".to_string(),
+            "1000".to_string(),
+        )
+        .unwrap();
+    graph
+        .set_node_attribute(
+            NodeId::from_index(8),
+            "region".to_string(),
+            "Russia".to_string(),
+        )
+        .unwrap();
+
+    graph
+        .set_node_attribute(
+            NodeId::from_index(9),
+            "type".to_string(),
+            "port".to_string(),
+        )
+        .unwrap();
+    graph
+        .set_node_attribute(
+            NodeId::from_index(9),
+            "population".to_string(),
+            "1000".to_string(),
+        )
+        .unwrap();
+    graph
+        .set_node_attribute(
+            NodeId::from_index(9),
+            "region".to_string(),
+            "Scandinavia".to_string(),
+        )
+        .unwrap();
+
+    graph
+        .set_node_attribute(
+            NodeId::from_index(10),
+            "type".to_string(),
+            "port".to_string(),
+        )
+        .unwrap();
+    graph
+        .set_node_attribute(
+            NodeId::from_index(10),
+            "population".to_string(),
+            "7000".to_string(),
+        )
+        .unwrap();
+    graph
+        .set_node_attribute(
+            NodeId::from_index(10),
+            "region".to_string(),
+            "England".to_string(),
+        )
+        .unwrap();
+
+    graph
+        .set_node_attribute(
+            NodeId::from_index(11),
+            "type".to_string(),
+            "port".to_string(),
+        )
+        .unwrap();
+    graph
+        .set_node_attribute(
+            NodeId::from_index(11),
+            "population".to_string(),
+            "3000".to_string(),
+        )
+        .unwrap();
+    graph
+        .set_node_attribute(
+            NodeId::from_index(11),
+            "region".to_string(),
+            "England".to_string(),
+        )
+        .unwrap();
+
+    graph
+        .set_node_attribute(
+            NodeId::from_index(12),
+            "type".to_string(),
+            "religious_center".to_string(),
+        )
+        .unwrap();
+    graph
+        .set_node_attribute(
+            NodeId::from_index(12),
+            "population".to_string(),
+            "500".to_string(),
+        )
+        .unwrap();
+    graph
+        .set_node_attribute(
+            NodeId::from_index(12),
+            "region".to_string(),
+            "England".to_string(),
+        )
         .unwrap();
 
     graph
@@ -520,7 +677,9 @@ fn print_connectivity(graph: &mut HeterogeneousGraph<WeightType, City, Route>, n
     if node_count >= 6 {
         println!(
             "  Path from Hedeby (0) to Trondheim (6) exists: {}",
-            graph.has_path(0, 6).unwrap_or(false)
+            graph
+                .has_path(NodeId::from_index(0), NodeId::from_index(6))
+                .unwrap_or(false)
         );
         // The same traversal restricted to one kind of route, with no second algorithm
         // behind it: the view is filtered, not the code.
@@ -528,16 +687,16 @@ fn print_connectivity(graph: &mut HeterogeneousGraph<WeightType, City, Route>, n
             "  Path from Hedeby (0) to Trondheim (6) by sea only: {}",
             graph
                 .of_edge_kinds(&["sea"])
-                .has_path(0, 6)
+                .has_path(NodeId::from_index(0), NodeId::from_index(6))
                 .unwrap_or(false)
         );
-        match graph.bfs_path(0, 6) {
+        match graph.bfs_path(NodeId::from_index(0), NodeId::from_index(6)) {
             Ok(Some(path)) => println!("  BFS path Hedeby->Trondheim: {:?}", path),
             Ok(None) => println!("  BFS path Hedeby->Trondheim: No path found"),
             Err(e) => println!("  BFS path Hedeby->Trondheim: Error - {}", e),
         }
         // The route now comes back with its cost, not just the sequence of nodes.
-        match graph.shortest_path_to(0, 6) {
+        match graph.shortest_path_to(NodeId::from_index(0), NodeId::from_index(6)) {
             Ok(Some((path, cost))) => {
                 println!(
                     "  Dijkstra path Hedeby->Trondheim: {:?} (cost {})",
@@ -778,7 +937,7 @@ fn print_wiedemann_ford(graph: &mut HeterogeneousGraph<WeightType, City, Route>)
 #[cfg(feature = "hgraph")]
 fn print_shortest_paths(graph: &mut HeterogeneousGraph<WeightType, City, Route>) {
     println!("\nShortest Paths (Dijkstra):");
-    match graph.dijkstra(0) {
+    match graph.dijkstra(NodeId::from_index(0)) {
         Ok(distances) => println!("  Distances from Hedeby (node 0): {:?}", distances),
         Err(e) => println!("  Error computing distances from Hedeby: {}", e),
     }
@@ -845,7 +1004,9 @@ fn analyze_by_edge_types(graph: &mut HeterogeneousGraph<WeightType, City, Route>
 
         // Bound first: the filtered view is a temporary, and a `match` scrutinee lives
         // until the end of the match, past the locals it borrows.
-        let distances_by_type = graph.of_edge_kinds(&edge_type_str).dijkstra(0);
+        let distances_by_type = graph
+            .of_edge_kinds(&edge_type_str)
+            .dijkstra(NodeId::from_index(0));
         match distances_by_type {
             Ok(distances) => println!(
                 "  Shortest Paths from Hedeby (0): Distances: {:?}",

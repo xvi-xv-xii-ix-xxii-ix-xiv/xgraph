@@ -67,7 +67,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[cfg(feature = "graph")]
 mod tests {
     use super::*;
-    use crate::core::{ShortestPath, Traversal};
+    use crate::core::{NodeId, ShortestPath, Traversal};
     use crate::graph::Graph;
 
     /// One function, three different failure modes, one `?` each.
@@ -90,7 +90,10 @@ mod tests {
     #[test]
     fn test_each_error_keeps_its_own_message() {
         let graph = Graph::<u32, u32, ()>::new(false);
-        let error: Error = graph.reachable_from(7).unwrap_err().into();
+        let error: Error = graph
+            .reachable_from(NodeId::from_index(7))
+            .unwrap_err()
+            .into();
         // `#[error(transparent)]` forwards to the precise error rather than adding a layer.
         assert_eq!(
             error.to_string(),

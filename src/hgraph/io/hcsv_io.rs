@@ -287,7 +287,7 @@ where
         let mut graph = HeterogeneousGraph::new(directed);
         // The IDs written to the file are not reused: a graph saved after node removals has
         // non-contiguous IDs, so edges have to be translated through this mapping.
-        let mut node_ids: std::collections::HashMap<usize, usize> =
+        let mut node_ids: std::collections::HashMap<usize, crate::core::view::NodeId> =
             std::collections::HashMap::new();
 
         // --- Load Nodes ---
@@ -365,7 +365,9 @@ where
                 )));
             }
             let parse_endpoint =
-                |field: &str, raw: &str| -> std::result::Result<usize, CsvIoError> {
+                |field: &str,
+                 raw: &str|
+                 -> std::result::Result<crate::core::view::NodeId, CsvIoError> {
                     let file_id: usize = raw.parse().map_err(|e| CsvIoError::ParseError {
                         field: field.to_string(),
                         value: raw.to_string(),
@@ -412,6 +414,7 @@ where
 #[cfg(feature = "hgraph")]
 mod tests {
     use super::*;
+    use crate::core::view::{EdgeId, NodeId};
     use crate::hgraph::h_edge::EdgeType;
     use crate::hgraph::h_node::NodeType;
     use std::fmt;
@@ -493,11 +496,17 @@ mod tests {
         assert_eq!(graph.edges.len(), loaded_graph.edges.len());
         assert_eq!(
             graph.get_node_data(n1).unwrap().as_string(),
-            loaded_graph.get_node_data(0).unwrap().as_string()
+            loaded_graph
+                .get_node_data(NodeId::from_index(0))
+                .unwrap()
+                .as_string()
         );
         assert_eq!(
             graph.get_edge_data_by_id(edge_id).unwrap().as_string(),
-            loaded_graph.get_edge_data_by_id(0).unwrap().as_string()
+            loaded_graph
+                .get_edge_data_by_id(EdgeId::from_index(0))
+                .unwrap()
+                .as_string()
         );
     }
 
@@ -535,7 +544,12 @@ mod tests {
 
         assert_eq!(graph.nodes.len(), loaded_graph.nodes.len());
         assert_eq!(graph.edges.len(), loaded_graph.edges.len());
-        assert_eq!(loaded_graph.get_edges_between(0, 1).len(), 2);
+        assert_eq!(
+            loaded_graph
+                .get_edges_between(NodeId::from_index(0), NodeId::from_index(1))
+                .len(),
+            2
+        );
     }
 
     /// Tests error handling for invalid CSV files.

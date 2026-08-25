@@ -1,9 +1,6 @@
 use std::collections::HashMap;
 
-/// A type alias for node IDs, typically used for indexing nodes in a graph.
-///
-/// This is an unsigned integer type (`usize`) to ensure non-negative indexing.
-pub type NodeId = usize;
+pub use crate::core::view::NodeId;
 
 /// A struct representing an edge between two nodes with a weight and additional data.
 ///
@@ -25,10 +22,11 @@ pub type NodeId = usize;
 ///
 /// Creating a new edge:
 /// ```rust
+/// use xgraph::core::NodeId;
 /// use xgraph::graph::edge::Edge;
-/// let edge = Edge::<i32, &str>::new(0, 1, 10, "road");
-/// assert_eq!(edge.from, 0);
-/// assert_eq!(edge.to, 1);
+/// let edge = Edge::<i32, &str>::new(NodeId::from_index(0), NodeId::from_index(1), 10, "road");
+/// assert_eq!(edge.from, NodeId::from_index(0));
+/// assert_eq!(edge.to, NodeId::from_index(1));
 /// assert_eq!(edge.weight, 10);
 /// assert_eq!(edge.data, "road");
 /// assert!(edge.attributes.is_empty());
@@ -67,16 +65,16 @@ impl<W: Default, E: Default> Default for Edge<W, E> {
     /// ```rust
     /// use xgraph::graph::edge::Edge;
     /// let edge: Edge<i32, String> = Edge::default();
-    /// assert_eq!(edge.from, 0);
-    /// assert_eq!(edge.to, 0);
+    /// assert_eq!(edge.from.index(), 0);
+    /// assert_eq!(edge.to.index(), 0);
     /// assert_eq!(edge.weight, 0);
     /// assert_eq!(edge.data, String::new());
     /// assert!(edge.attributes.is_empty());
     /// ```
     fn default() -> Self {
         Edge {
-            from: 0,
-            to: 0,
+            from: NodeId::from_index(0),
+            to: NodeId::from_index(0),
             weight: W::default(),
             data: E::default(),
             attributes: HashMap::new(),
@@ -98,10 +96,11 @@ impl<W, E> Edge<W, E> {
     ///
     /// # Examples
     /// ```rust
+    /// use xgraph::core::NodeId;
     /// use xgraph::graph::edge::Edge;
-    /// let edge = Edge::<f64, &str>::new(1, 2, 3.5, "path");
-    /// assert_eq!(edge.from, 1);
-    /// assert_eq!(edge.to, 2);
+    /// let edge = Edge::<f64, &str>::new(NodeId::from_index(1), NodeId::from_index(2), 3.5, "path");
+    /// assert_eq!(edge.from, NodeId::from_index(1));
+    /// assert_eq!(edge.to, NodeId::from_index(2));
     /// assert_eq!(edge.weight, 3.5);
     /// assert_eq!(edge.data, "path");
     /// assert!(edge.attributes.is_empty());
@@ -127,8 +126,9 @@ impl<W, E> Edge<W, E> {
     ///
     /// # Examples
     /// ```rust
+    /// use xgraph::core::NodeId;
     /// use xgraph::graph::edge::Edge;
-    /// let mut edge = Edge::<i32, &str>::new(0, 1, 5, "link");
+    /// let mut edge = Edge::<i32, &str>::new(NodeId::from_index(0), NodeId::from_index(1), 5, "link");
     /// edge.attributes.insert("type".to_string(), "road".to_string());
     /// assert_eq!(edge.get_attribute("type"), Some(&"road".to_string()));
     /// assert_eq!(edge.get_attribute("color"), None);
@@ -148,8 +148,9 @@ impl<W, E> Edge<W, E> {
     ///
     /// # Examples
     /// ```rust
+    /// use xgraph::core::NodeId;
     /// use xgraph::graph::edge::Edge;
-    /// let mut edge = Edge::<i32, &str>::new(0, 1, 5, "link");
+    /// let mut edge = Edge::<i32, &str>::new(NodeId::from_index(0), NodeId::from_index(1), 5, "link");
     /// edge.set_attribute("type".to_string(), "rail".to_string());
     /// assert_eq!(edge.get_attribute("type"), Some(&"rail".to_string()));
     /// ```
@@ -161,12 +162,18 @@ impl<W, E> Edge<W, E> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::view::NodeId;
 
     #[test]
     fn test_edge_creation() {
-        let edge = Edge::<i32, &str>::new(0, 1, 10, "connection");
-        assert_eq!(edge.from, 0);
-        assert_eq!(edge.to, 1);
+        let edge = Edge::<i32, &str>::new(
+            NodeId::from_index(0),
+            NodeId::from_index(1),
+            10,
+            "connection",
+        );
+        assert_eq!(edge.from, NodeId::from_index(0));
+        assert_eq!(edge.to, NodeId::from_index(1));
         assert_eq!(edge.weight, 10);
         assert_eq!(edge.data, "connection");
         assert!(edge.attributes.is_empty());
@@ -175,8 +182,8 @@ mod tests {
     #[test]
     fn test_default_edge() {
         let edge: Edge<i32, String> = Edge::default();
-        assert_eq!(edge.from, 0);
-        assert_eq!(edge.to, 0);
+        assert_eq!(edge.from, NodeId::from_index(0));
+        assert_eq!(edge.to, NodeId::from_index(0));
         assert_eq!(edge.weight, 0);
         assert_eq!(edge.data, String::new());
         assert!(edge.attributes.is_empty());
@@ -184,7 +191,8 @@ mod tests {
 
     #[test]
     fn test_attributes() {
-        let mut edge = Edge::<f32, &str>::new(1, 2, 3.5, "path");
+        let mut edge =
+            Edge::<f32, &str>::new(NodeId::from_index(1), NodeId::from_index(2), 3.5, "path");
         edge.set_attribute("color".to_string(), "blue".to_string());
         assert_eq!(edge.get_attribute("color"), Some(&"blue".to_string()));
         assert_eq!(edge.get_attribute("size"), None);
@@ -192,8 +200,8 @@ mod tests {
 
     #[test]
     fn test_edge_equality() {
-        let edge1 = Edge::<u32, &str>::new(0, 1, 5, "link");
-        let edge2 = Edge::<u32, &str>::new(0, 1, 5, "link");
+        let edge1 = Edge::<u32, &str>::new(NodeId::from_index(0), NodeId::from_index(1), 5, "link");
+        let edge2 = Edge::<u32, &str>::new(NodeId::from_index(0), NodeId::from_index(1), 5, "link");
         assert_eq!(edge1, edge2);
     }
 }

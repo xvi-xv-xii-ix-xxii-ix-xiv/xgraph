@@ -1,4 +1,5 @@
 use criterion::{criterion_group, criterion_main, Criterion};
+use xgraph::core::NodeId;
 use xgraph::graph::graph::Graph;
 
 fn benchmark_graph_creation(c: &mut Criterion) {
@@ -17,7 +18,7 @@ fn benchmark_graph_creation(c: &mut Criterion) {
             for i in 0..1000 {
                 graph.add_node(i);
                 if i > 0 {
-                    let _ = graph.add_edge(i - 1, i, 1, ());
+                    let _ = graph.add_edge(NodeId::from_index(i - 1), NodeId::from_index(i), 1, ());
                 }
             }
         });

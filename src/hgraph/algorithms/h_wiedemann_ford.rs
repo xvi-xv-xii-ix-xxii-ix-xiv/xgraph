@@ -14,6 +14,8 @@
 //! ```
 
 #[cfg(feature = "hgraph")]
+use crate::core::view::NodeId;
+#[cfg(feature = "hgraph")]
 use crate::hgraph::h_graph::HeterogeneousGraph;
 #[cfg(feature = "hgraph")]
 use std::collections::HashSet;
@@ -32,10 +34,10 @@ use std::hash::Hash;
 pub enum DominatingSetError {
     /// Indicates an edge referenced in the graph does not exist.
     #[error("Invalid edge reference: edge ID {0} not found")]
-    InvalidEdgeReference(usize),
+    InvalidEdgeReference(NodeId),
     /// Indicates a node referenced in the graph does not exist.
     #[error("Invalid node reference: node ID {0} not found")]
-    InvalidNodeReference(usize),
+    InvalidNodeReference(NodeId),
 }
 
 #[cfg(feature = "hgraph")]
@@ -77,12 +79,12 @@ where
     /// adjacent to a node in the set, using all available edges.
     ///
     /// # Returns
-    /// A `Result` containing a `HashSet<usize>` of node indices in the dominating set.
+    /// A `Result` containing a `HashSet<NodeId>` of node indices in the dominating set.
     ///
     /// # Errors
     /// Returns `DominatingSetError::InvalidEdgeReference` if an edge ID referenced in the
     /// graph’s neighbor list does not exist.
-    fn find_dominating_set(&self) -> Result<HashSet<usize>>;
+    fn find_dominating_set(&self) -> Result<HashSet<NodeId>>;
 
     /// Finds a dominating set in the graph considering only specified edge types.
     ///
@@ -93,12 +95,12 @@ where
     /// * `allowed_edge_types` - A slice of edge types to filter the computation.
     ///
     /// # Returns
-    /// A `Result` containing a `HashSet<usize>` of node indices in the dominating set.
+    /// A `Result` containing a `HashSet<NodeId>` of node indices in the dominating set.
     ///
     /// # Errors
     /// Returns `DominatingSetError::InvalidEdgeReference` if an edge ID referenced in the
     /// graph’s neighbor list does not exist.
-    fn find_dominating_set_by_types(&self, allowed_edge_types: &[E]) -> Result<HashSet<usize>>;
+    fn find_dominating_set_by_types(&self, allowed_edge_types: &[E]) -> Result<HashSet<NodeId>>;
 }
 
 #[cfg(feature = "hgraph")]
@@ -110,17 +112,17 @@ where
     N: Clone + Eq + Hash + Debug + crate::hgraph::h_node::NodeType,
     E: Clone + Default + Debug + crate::hgraph::h_edge::EdgeType + PartialEq,
 {
-    fn find_dominating_set(&self) -> Result<HashSet<usize>> {
+    fn find_dominating_set(&self) -> Result<HashSet<NodeId>> {
         // An empty type list has always meant "every edge".
         self.find_dominating_set_by_types(&[])
     }
 
-    fn find_dominating_set_by_types(&self, allowed_edge_types: &[E]) -> Result<HashSet<usize>> {
+    fn find_dominating_set_by_types(&self, allowed_edge_types: &[E]) -> Result<HashSet<NodeId>> {
         // This search has always ignored nodes left with no edge of the chosen types, so a
         // node filter is composed onto the edge filter to say exactly that. Without it an
         // isolated node would join the set, since nothing else can dominate it.
         let by_data = self.of_edge_data(allowed_edge_types);
-        let connected: HashSet<usize> = crate::core::GraphView::node_ids(&by_data)
+        let connected: HashSet<NodeId> = crate::core::GraphView::node_ids(&by_data)
             .filter(|&node| {
                 crate::core::GraphView::links(&by_data, node)
                     .next()
@@ -139,6 +141,7 @@ where
 #[cfg(feature = "hgraph")]
 mod tests {
     use super::*;
+
     use crate::hgraph::h_edge::EdgeType;
     use crate::hgraph::h_node::NodeType;
 

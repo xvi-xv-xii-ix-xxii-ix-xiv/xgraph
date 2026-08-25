@@ -1,14 +1,157 @@
 //! The abstraction every algorithm in this library is written against.
 
 /// Identifier of a node within one graph.
-pub type NodeId = usize;
+///
+/// Carries a generation alongside the storage index. Node slots are reused after a
+/// removal, so an index on its own is ambiguous: an ID held across a `remove_node` would
+/// silently start referring to whatever node took the slot. The generation is bumped on
+/// every removal, so a stale ID fails to resolve instead.
+///
+/// The type is distinct from [`EdgeId`], which is what stops one being passed where the
+/// other is expected — a mistake that had gone unnoticed in this crate's own graph
+/// conversion code.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct NodeId {
+    // Ordered index-first, so sorting node IDs orders them by storage position.
+    index: u32,
+    generation: u32,
+}
+
+impl NodeId {
+    /// Builds an ID for a specific slot and generation.
+    ///
+    /// Callers outside a graph implementation normally receive IDs rather than build them.
+    pub const fn new(index: u32, generation: u32) -> Self {
+        Self { index, generation }
+    }
+
+    /// Builds an ID for a slot that has never been reused.
+    ///
+    /// Useful when addressing a freshly built graph — one loaded from a file, say — by
+    /// position. An ID built this way will not resolve against a slot that has since been
+    /// removed and refilled, which is the point.
+    pub const fn from_index(index: usize) -> Self {
+        Self::new(index as u32, 0)
+    }
+
+    /// The storage slot this ID refers to.
+    pub const fn index(self) -> usize {
+        self.index as usize
+    }
+
+    /// How many times this slot had been reused when the ID was issued.
+    pub const fn generation(self) -> u32 {
+        self.generation
+    }
+}
+
+impl std::fmt::Debug for NodeId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Generation 0 is the common case and adding it would only clutter test output.
+        if self.generation == 0 {
+            write!(f, "n{}", self.index)
+        } else {
+            write!(f, "n{}v{}", self.index, self.generation)
+        }
+    }
+}
+
+impl std::fmt::Display for NodeId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.index)
+    }
+}
 
 /// Identifier of a single edge within one graph.
 ///
 /// Node pairs do not identify edges: both graph types admit parallel edges, and telling
 /// them apart is what makes bridge detection, cycle detection and per-edge attributes
-/// correct on a multigraph.
-pub type EdgeId = usize;
+/// correct on a multigraph. Like [`NodeId`], it carries a generation so that an ID held
+/// across a removal fails to resolve rather than addressing a different edge.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct EdgeId {
+    index: u32,
+    generation: u32,
+}
+
+impl EdgeId {
+    /// Builds an ID for a specific slot and generation.
+    pub const fn new(index: u32, generation: u32) -> Self {
+        Self { index, generation }
+    }
+
+    /// Builds an ID for a slot that has never been reused.
+    pub const fn from_index(index: usize) -> Self {
+        Self::new(index as u32, 0)
+    }
+
+    /// The storage slot this ID refers to.
+    pub const fn index(self) -> usize {
+        self.index as usize
+    }
+
+    /// How many times this slot had been reused when the ID was issued.
+    pub const fn generation(self) -> u32 {
+        self.generation
+    }
+}
+
+impl std::fmt::Debug for EdgeId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.generation == 0 {
+            write!(f, "e{}", self.index)
+        } else {
+            write!(f, "e{}v{}", self.index, self.generation)
+        }
+    }
+}
+
+impl std::fmt::Display for EdgeId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.index)
+    }
+}
+
+/// Tracks how many times each storage slot has been reused.
+///
+/// A graph keeps one of these per store and consults it on every lookup, which is what
+/// turns a stale identifier from a silent mis-read into a `None`.
+#[derive(Debug, Clone, Default)]
+pub struct Generations {
+    counts: Vec<u32>,
+}
+
+impl Generations {
+    /// Creates an empty tracker.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Records that `index` has just been filled, and reports its current generation.
+    pub fn issue(&mut self, index: usize) -> u32 {
+        if index >= self.counts.len() {
+            self.counts.resize(index + 1, 0);
+        }
+        self.counts[index]
+    }
+
+    /// Records that `index` has been vacated, so identifiers naming it stop resolving.
+    pub fn retire(&mut self, index: usize) {
+        if let Some(count) = self.counts.get_mut(index) {
+            *count = count.wrapping_add(1);
+        }
+    }
+
+    /// Whether an identifier still names the occupant of its slot.
+    pub fn is_current(&self, index: usize, generation: u32) -> bool {
+        self.counts.get(index) == Some(&generation)
+    }
+
+    /// The current generation of a slot.
+    pub fn generation(&self, index: usize) -> u32 {
+        self.counts.get(index).copied().unwrap_or(0)
+    }
+}
 
 /// One traversable connection leading out of a node.
 ///

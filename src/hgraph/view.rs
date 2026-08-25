@@ -4,7 +4,7 @@
 //! — while the view is a flat sequence of links, so the iterator below walks both levels.
 
 use crate::core::filter::EdgeFiltered;
-use crate::core::view::{EdgeId, GraphView, Link, NodeId};
+use crate::core::view::{EdgeId, Generations, GraphView, Link, NodeId};
 use crate::hgraph::h_edge::EdgeType;
 use crate::hgraph::h_graph::HeterogeneousGraph;
 use crate::hgraph::h_node::{HNode, NodeType};
@@ -13,13 +13,16 @@ use std::fmt::Debug;
 /// Iterator over the node IDs of a [`HeterogeneousGraph`].
 pub struct HGraphNodeIds<'a, W, N: NodeType> {
     inner: slab::Iter<'a, HNode<W, N>>,
+    generations: &'a Generations,
 }
 
 impl<'a, W, N: NodeType> Iterator for HGraphNodeIds<'a, W, N> {
     type Item = NodeId;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.inner.next().map(|(id, _)| id)
+        self.inner
+            .next()
+            .map(|(index, _)| NodeId::new(index as u32, self.generations.generation(index)))
     }
 }
 
@@ -76,18 +79,19 @@ where
     }
 
     fn contains_node(&self, node: NodeId) -> bool {
-        self.nodes.contains(node)
+        self.node(node).is_some()
     }
 
     fn node_ids(&self) -> Self::NodeIds<'_> {
         HGraphNodeIds {
             inner: self.nodes.iter(),
+            generations: self.node_generations(),
         }
     }
 
     fn links(&self, node: NodeId) -> Self::Links<'_> {
         HGraphLinks {
-            neighbors: match self.nodes.get(node) {
+            neighbors: match self.node(node) {
                 Some(node) => node.neighbors.iter(),
                 None => [].iter(),
             },
@@ -96,7 +100,7 @@ where
     }
 
     fn edge_endpoints(&self, edge: EdgeId) -> Option<(NodeId, NodeId)> {
-        self.edges.get(edge).map(|e| (e.from, e.to))
+        self.edge(edge).map(|e| (e.from, e.to))
     }
 }
 
@@ -109,7 +113,7 @@ where
 {
     /// The kind of an edge, as reported by its data's [`EdgeType::as_string`].
     pub fn edge_kind(&self, edge: EdgeId) -> Option<String> {
-        self.edges.get(edge).map(|e| e.data.as_string())
+        self.edges.get(edge.index()).map(|e| e.data.as_string())
     }
 
     /// A view restricted to edges whose kind appears in `kinds`.
@@ -167,8 +171,7 @@ where
         E: PartialEq,
     {
         EdgeFiltered::new(self, move |edge| {
-            self.edges
-                .get(edge)
+            self.edge(edge)
                 .is_some_and(|e| allowed.is_empty() || allowed.contains(&e.data))
         })
     }
@@ -184,9 +187,7 @@ where
     where
         F: Fn(&crate::hgraph::h_edge::HEdge<W, E>) -> bool + 'a,
     {
-        EdgeFiltered::new(self, move |edge| {
-            self.edges.get(edge).is_some_and(&predicate)
-        })
+        EdgeFiltered::new(self, move |edge| self.edge(edge).is_some_and(&predicate))
     }
 }
 

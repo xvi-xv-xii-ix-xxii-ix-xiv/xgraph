@@ -15,6 +15,8 @@
 //! ```
 
 #[cfg(feature = "hgraph")]
+use crate::core::view::NodeId;
+#[cfg(feature = "hgraph")]
 use crate::hgraph::h_graph::HeterogeneousGraph;
 #[cfg(feature = "hgraph")]
 #[cfg(feature = "hgraph")]
@@ -36,7 +38,7 @@ use std::ops::Add;
 pub enum ShortestPathError {
     /// Indicates a node referenced in the graph does not exist.
     #[error("Invalid node reference: node ID {0} not found")]
-    InvalidNodeReference(usize),
+    InvalidNodeReference(NodeId),
     /// Indicates an edge whose weight violates the algorithm's preconditions.
     ///
     /// Dijkstra requires non-negative weights that compare with themselves; a negative
@@ -90,12 +92,12 @@ where
     ///
     /// # Returns
     /// A `Result` containing a tuple of:
-    /// - `HashMap<usize, W>`: Shortest distances from `start` to each reachable node.
-    /// - `HashMap<usize, usize>`: Predecessor nodes for path reconstruction.
+    /// - `HashMap<NodeId, W>`: Shortest distances from `start` to each reachable node.
+    /// - `HashMap<NodeId, NodeId>`: Predecessor nodes for path reconstruction.
     ///
     /// # Errors
     /// Returns `ShortestPathError::InvalidNodeReference` if `start` does not exist in the graph.
-    fn dijkstra(&self, start: usize) -> Result<(HashMap<usize, W>, HashMap<usize, usize>)>;
+    fn dijkstra(&self, start: NodeId) -> Result<(HashMap<NodeId, W>, HashMap<NodeId, NodeId>)>;
 
     /// Computes shortest path distances and predecessors from a start node, considering only specific edge types.
     ///
@@ -107,16 +109,16 @@ where
     ///
     /// # Returns
     /// A `Result` containing a tuple of:
-    /// - `HashMap<usize, W>`: Shortest distances from `start` to each reachable node.
-    /// - `HashMap<usize, usize>`: Predecessor nodes for path reconstruction.
+    /// - `HashMap<NodeId, W>`: Shortest distances from `start` to each reachable node.
+    /// - `HashMap<NodeId, NodeId>`: Predecessor nodes for path reconstruction.
     ///
     /// # Errors
     /// Returns `ShortestPathError::InvalidNodeReference` if `start` does not exist in the graph.
     fn dijkstra_by_types(
         &self,
-        start: usize,
+        start: NodeId,
         edge_types: &[&str],
-    ) -> Result<(HashMap<usize, W>, HashMap<usize, usize>)>;
+    ) -> Result<(HashMap<NodeId, W>, HashMap<NodeId, NodeId>)>;
 
     /// Finds the shortest path between two nodes using Dijkstra's algorithm.
     ///
@@ -127,9 +129,9 @@ where
     /// * `end` - The target node ID.
     ///
     /// # Returns
-    /// A `Result` containing `Some(Vec<usize>)` with the shortest path if found, `None` if no path exists,
+    /// A `Result` containing `Some(Vec<NodeId>)` with the shortest path if found, `None` if no path exists,
     /// or an error if either node is invalid.
-    fn dijkstra_path(&self, start: usize, end: usize) -> Result<Option<Vec<usize>>>;
+    fn dijkstra_path(&self, start: NodeId, end: NodeId) -> Result<Option<Vec<NodeId>>>;
 
     /// Finds the shortest path between two nodes using Dijkstra's algorithm, considering only specific edge types.
     ///
@@ -141,14 +143,14 @@ where
     /// * `edge_types` - A slice of edge type strings to filter the computation.
     ///
     /// # Returns
-    /// A `Result` containing `Some(Vec<usize>)` with the shortest path if found, `None` if no path exists,
+    /// A `Result` containing `Some(Vec<NodeId>)` with the shortest path if found, `None` if no path exists,
     /// or an error if either node is invalid.
     fn dijkstra_path_by_types(
         &self,
-        start: usize,
-        end: usize,
+        start: NodeId,
+        end: NodeId,
         edge_types: &[&str],
-    ) -> Result<Option<Vec<usize>>>;
+    ) -> Result<Option<Vec<NodeId>>>;
 }
 
 #[cfg(feature = "hgraph")]
@@ -159,16 +161,16 @@ where
     N: Clone + Eq + Hash + Debug + crate::hgraph::h_node::NodeType,
     E: Clone + Default + Debug + crate::hgraph::h_edge::EdgeType,
 {
-    fn dijkstra(&self, start: usize) -> Result<(HashMap<usize, W>, HashMap<usize, usize>)> {
+    fn dijkstra(&self, start: NodeId) -> Result<(HashMap<NodeId, W>, HashMap<NodeId, NodeId>)> {
         crate::core::ShortestPath::dijkstra_with_predecessors(self, start)
             .map_err(ShortestPathError::from)
     }
 
     fn dijkstra_by_types(
         &self,
-        start: usize,
+        start: NodeId,
         edge_types: &[&str],
-    ) -> Result<(HashMap<usize, W>, HashMap<usize, usize>)> {
+    ) -> Result<(HashMap<NodeId, W>, HashMap<NodeId, NodeId>)> {
         crate::core::ShortestPath::dijkstra_with_predecessors(
             &self.of_edge_kinds(edge_types),
             start,
@@ -176,7 +178,7 @@ where
         .map_err(ShortestPathError::from)
     }
 
-    fn dijkstra_path(&self, start: usize, end: usize) -> Result<Option<Vec<usize>>> {
+    fn dijkstra_path(&self, start: NodeId, end: NodeId) -> Result<Option<Vec<NodeId>>> {
         crate::core::ShortestPath::shortest_path_to(self, start, end)
             .map(|found| found.map(|(route, _)| route))
             .map_err(ShortestPathError::from)
@@ -184,10 +186,10 @@ where
 
     fn dijkstra_path_by_types(
         &self,
-        start: usize,
-        end: usize,
+        start: NodeId,
+        end: NodeId,
         edge_types: &[&str],
-    ) -> Result<Option<Vec<usize>>> {
+    ) -> Result<Option<Vec<NodeId>>> {
         crate::core::ShortestPath::shortest_path_to(&self.of_edge_kinds(edge_types), start, end)
             .map(|found| found.map(|(route, _)| route))
             .map_err(ShortestPathError::from)
@@ -199,6 +201,7 @@ where
 #[cfg(feature = "hgraph")]
 mod tests {
     use super::*;
+    use crate::core::view::NodeId;
     use crate::hgraph::h_edge::EdgeType;
     use crate::hgraph::h_node::NodeType;
 
@@ -356,16 +359,16 @@ mod tests {
     fn test_invalid_node() {
         let graph = HeterogeneousGraph::<u32, TestNode, TestEdge>::new(true);
         assert!(matches!(
-            graph.dijkstra(0),
-            Err(ShortestPathError::InvalidNodeReference(0))
+            graph.dijkstra(NodeId::from_index(0)),
+            Err(ShortestPathError::InvalidNodeReference(_))
         ));
         assert!(matches!(
-            graph.dijkstra_path(0, 1),
-            Err(ShortestPathError::InvalidNodeReference(0))
+            graph.dijkstra_path(NodeId::from_index(0), NodeId::from_index(1)),
+            Err(ShortestPathError::InvalidNodeReference(_))
         ));
         assert!(matches!(
-            graph.dijkstra_path_by_types(0, 1, &["road"]),
-            Err(ShortestPathError::InvalidNodeReference(0))
+            graph.dijkstra_path_by_types(NodeId::from_index(0), NodeId::from_index(1), &["road"]),
+            Err(ShortestPathError::InvalidNodeReference(_))
         ));
     }
 }

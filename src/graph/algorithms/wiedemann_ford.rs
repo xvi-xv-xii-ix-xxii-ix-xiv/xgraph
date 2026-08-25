@@ -14,7 +14,7 @@
 //! Basic usage with a simple triangle graph:
 //! ```rust
 //! use xgraph::graph::graph::Graph;
-//! use xgraph::graph::algorithms::wiedemann_ford::DominatingSetFinder;
+//! use xgraph::core::DominatingSet;
 //!
 //! let adjacency_matrix = vec![
 //!     vec![0, 1, 1],
@@ -22,14 +22,14 @@
 //!     vec![1, 1, 0],
 //! ];
 //! let graph = Graph::from_adjacency_matrix(&adjacency_matrix, false, (), ()).unwrap();
-//! let dominating_set = graph.find_dominating_set().unwrap();
+//! let dominating_set = graph.dominating_set().unwrap();
 //! assert!(dominating_set.len() == 1); // Any single node dominates a complete graph of 3
 //! ```
 //!
 //! Real-world scenario with disconnected components:
 //! ```rust
 //! use xgraph::graph::graph::Graph;
-//! use xgraph::graph::algorithms::wiedemann_ford::DominatingSetFinder;
+//! use xgraph::core::DominatingSet;
 //!
 //! let adjacency_matrix = vec![
 //!     vec![0, 1, 1, 0, 0, 0],
@@ -40,10 +40,11 @@
 //!     vec![0, 0, 0, 1, 1, 0],
 //! ];
 //! let graph = Graph::from_adjacency_matrix(&adjacency_matrix, false, (), ()).unwrap();
-//! let ds = graph.find_dominating_set().unwrap();
+//! let ds = graph.dominating_set().unwrap();
 //! assert_eq!(ds.len(), 2); // One node from each triangle is needed
 //! ```
 
+use crate::core::view::NodeId;
 use crate::graph::graph::Graph;
 use std::collections::HashSet;
 use std::fmt::Debug;
@@ -56,7 +57,7 @@ use std::hash::Hash;
 pub enum DominatingSetError {
     /// Indicates that a neighbor node referenced in the graph does not exist.
     #[error("Invalid neighbor node: node ID {0} not found")]
-    InvalidNeighborNode(usize),
+    InvalidNeighborNode(NodeId),
 }
 
 impl From<crate::core::TraversalError> for DominatingSetError {
@@ -77,8 +78,8 @@ impl From<crate::core::TraversalError> for DominatingSetError {
 /// # Examples
 /// Finding a dominating set in a star graph:
 /// ```rust
+/// use xgraph::core::{DominatingSet, NodeId};
 /// use xgraph::graph::graph::Graph;
-/// use xgraph::graph::algorithms::wiedemann_ford::DominatingSetFinder;
 ///
 /// let adjacency_matrix = vec![
 ///     vec![0, 1, 1, 1],
@@ -87,8 +88,8 @@ impl From<crate::core::TraversalError> for DominatingSetError {
 ///     vec![1, 0, 0, 0],
 /// ];
 /// let graph = Graph::from_adjacency_matrix(&adjacency_matrix, false, (), ()).unwrap();
-/// let dominating_set = graph.find_dominating_set().unwrap();
-/// assert!(dominating_set.len() == 1 && dominating_set.contains(&0)); // Center node dominates all
+/// let dominating_set = graph.dominating_set().unwrap();
+/// assert!(dominating_set.len() == 1 && dominating_set.contains(&NodeId::from_index(0))); // Center node dominates all
 /// ```
 #[deprecated(
     since = "3.0.0",
@@ -102,13 +103,13 @@ pub trait DominatingSetFinder {
     /// or adjacent to at least one node in the set.
     ///
     /// # Returns
-    /// - `Ok(HashSet<usize>)`: A set of node indices forming a dominating set.
+    /// - `Ok(HashSet<NodeId>)`: A set of node indices forming a dominating set.
     /// - `Err(DominatingSetError)`: If an invalid neighbor node is encountered during computation.
     ///
     /// # Examples
     /// ```rust
     /// use xgraph::graph::graph::Graph;
-    /// use xgraph::graph::algorithms::wiedemann_ford::DominatingSetFinder;
+    /// use xgraph::core::DominatingSet;
     ///
     /// let adjacency_matrix = vec![
     ///     vec![0, 0, 1, 1],
@@ -117,10 +118,10 @@ pub trait DominatingSetFinder {
     ///     vec![1, 1, 0, 0],
     /// ];
     /// let graph = Graph::from_adjacency_matrix(&adjacency_matrix, false, (), ()).unwrap();
-    /// let dominating_set = graph.find_dominating_set().unwrap();
+    /// let dominating_set = graph.dominating_set().unwrap();
     /// assert!(dominating_set.len() == 2); // Needs nodes from both partitions
     /// ```
-    fn find_dominating_set(&self) -> Result<HashSet<usize>, DominatingSetError>;
+    fn find_dominating_set(&self) -> Result<HashSet<NodeId>, DominatingSetError>;
 }
 
 #[allow(deprecated)]
@@ -130,7 +131,7 @@ where
     N: Clone + Eq + Hash + Debug,
     E: Clone + Default + Debug,
 {
-    fn find_dominating_set(&self) -> Result<HashSet<usize>, DominatingSetError> {
+    fn find_dominating_set(&self) -> Result<HashSet<NodeId>, DominatingSetError> {
         crate::core::DominatingSet::dominating_set(self).map_err(DominatingSetError::from)
     }
 }
@@ -155,7 +156,7 @@ mod tests {
             vec![0, 1, 0, 0],
         ];
         let graph = create_test_graph(matrix);
-        let ds = graph.find_dominating_set().unwrap();
+        let ds = crate::core::DominatingSet::dominating_set(&graph).unwrap();
         assert!(!ds.is_empty(), "Dominating set should not be empty");
         assert!(ds.len() <= 2, "Dominating set size should be at most 2");
     }
@@ -171,7 +172,7 @@ mod tests {
             vec![0, 0, 1, 0, 0],
         ];
         let graph = create_test_graph(matrix);
-        let ds = graph.find_dominating_set().unwrap();
+        let ds = crate::core::DominatingSet::dominating_set(&graph).unwrap();
         assert!(!ds.is_empty(), "Dominating set should not be empty");
         assert!(ds.len() <= 3, "Dominating set size should be at most 3");
     }

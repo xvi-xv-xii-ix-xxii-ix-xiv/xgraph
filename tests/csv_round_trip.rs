@@ -30,8 +30,8 @@ fn same_shape(left: &Graph<u32, String, String>, right: &Graph<u32, String, Stri
             .all_edges()
             .map(|(_, edge)| {
                 (
-                    graph.nodes[edge.from].data.clone(),
-                    graph.nodes[edge.to].data.clone(),
+                    graph.node(edge.from).unwrap().data.clone(),
+                    graph.node(edge.to).unwrap().data.clone(),
                     edge.weight,
                     edge.data.clone(),
                 )

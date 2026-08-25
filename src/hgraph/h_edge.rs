@@ -1,11 +1,7 @@
 use std::collections::HashMap;
 use std::fmt::Debug;
 
-/// Type alias for node identifiers in the graph.
-pub type NodeId = usize;
-
-/// Type alias for edge identifiers in the graph.
-pub type EdgeId = usize;
+pub use crate::core::view::{EdgeId, NodeId};
 
 /// Trait defining the requirements for edge data types in a heterogeneous graph.
 ///
@@ -66,6 +62,7 @@ pub trait EdgeType: Clone + Debug {
 ///
 /// # Examples
 /// ```rust
+/// use xgraph::core::{EdgeId, NodeId};
 /// use xgraph::hgraph::h_edge::{HEdge, EdgeType};
 /// use std::collections::HashMap;
 ///
@@ -75,12 +72,12 @@ pub trait EdgeType: Clone + Debug {
 ///     fn as_string(&self) -> String { self.0.clone() }
 /// }
 ///
-/// let mut edge: HEdge<f64, Relation> = HEdge::new(0, 1, 2, 1.5, Relation("friend".to_string()));
+/// let mut edge: HEdge<f64, Relation> = HEdge::new(EdgeId::from_index(0), NodeId::from_index(1), NodeId::from_index(2), 1.5, Relation("friend".to_string()));
 /// edge.attributes.insert("since".to_string(), "2020".to_string());
 ///
-/// assert_eq!(edge.id, 0);
-/// assert_eq!(edge.from, 1);
-/// assert_eq!(edge.to, 2);
+/// assert_eq!(edge.id, EdgeId::from_index(0));
+/// assert_eq!(edge.from, NodeId::from_index(1));
+/// assert_eq!(edge.to, NodeId::from_index(2));
 /// assert_eq!(edge.weight, 1.5);
 /// assert_eq!(edge.data.as_string(), "friend");
 /// assert_eq!(edge.attributes.get("since"), Some(&"2020".to_string()));
@@ -152,6 +149,7 @@ impl EdgeType for f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::view::{EdgeId, NodeId};
 
     /// A simple test edge type for use in tests.
     #[derive(Clone, Debug)]
@@ -166,11 +164,17 @@ mod tests {
     /// Tests the creation of a new edge and basic property access.
     #[test]
     fn test_edge_creation() {
-        let edge: HEdge<f64, TestEdge> = HEdge::new(0, 1, 2, 3.5, TestEdge("test".to_string()));
+        let edge: HEdge<f64, TestEdge> = HEdge::new(
+            EdgeId::from_index(0),
+            NodeId::from_index(1),
+            NodeId::from_index(2),
+            3.5,
+            TestEdge("test".to_string()),
+        );
 
-        assert_eq!(edge.id, 0);
-        assert_eq!(edge.from, 1);
-        assert_eq!(edge.to, 2);
+        assert_eq!(edge.id, EdgeId::from_index(0));
+        assert_eq!(edge.from, NodeId::from_index(1));
+        assert_eq!(edge.to, NodeId::from_index(2));
         assert_eq!(edge.weight, 3.5);
         assert_eq!(edge.data.as_string(), "test");
         assert!(edge.attributes.is_empty());
@@ -179,8 +183,13 @@ mod tests {
     /// Tests adding and retrieving attributes for an edge.
     #[test]
     fn test_edge_attributes() {
-        let mut edge: HEdge<u32, TestEdge> =
-            HEdge::new(1, 0, 1, 10, TestEdge("connection".to_string()));
+        let mut edge: HEdge<u32, TestEdge> = HEdge::new(
+            EdgeId::from_index(1),
+            NodeId::from_index(0),
+            NodeId::from_index(1),
+            10,
+            TestEdge("connection".to_string()),
+        );
 
         // Add attributes
         edge.attributes
@@ -201,13 +210,31 @@ mod tests {
     /// Tests `EdgeType` implementations for primitive types.
     #[test]
     fn test_edge_type_primitives() {
-        let string_edge: HEdge<i32, String> = HEdge::new(0, 1, 2, 5, "relation".to_string());
+        let string_edge: HEdge<i32, String> = HEdge::new(
+            EdgeId::from_index(0),
+            NodeId::from_index(1),
+            NodeId::from_index(2),
+            5,
+            "relation".to_string(),
+        );
         assert_eq!(string_edge.data.as_string(), "relation");
 
-        let u32_edge: HEdge<f64, u32> = HEdge::new(1, 0, 1, 2.5, 42);
+        let u32_edge: HEdge<f64, u32> = HEdge::new(
+            EdgeId::from_index(1),
+            NodeId::from_index(0),
+            NodeId::from_index(1),
+            2.5,
+            42,
+        );
         assert_eq!(u32_edge.data.as_string(), "42");
 
-        let f64_edge: HEdge<i64, f64> = HEdge::new(2, 2, 3, 10, 3.5);
+        let f64_edge: HEdge<i64, f64> = HEdge::new(
+            EdgeId::from_index(2),
+            NodeId::from_index(2),
+            NodeId::from_index(3),
+            10,
+            3.5,
+        );
         assert_eq!(f64_edge.data.as_string(), "3.5");
     }
 
@@ -227,9 +254,9 @@ mod tests {
         }
 
         let edge: HEdge<f64, CustomEdge> = HEdge::new(
-            0,
-            1,
-            2,
+            EdgeId::from_index(0),
+            NodeId::from_index(1),
+            NodeId::from_index(2),
             1.0,
             CustomEdge {
                 label: "path".to_string(),
@@ -238,8 +265,8 @@ mod tests {
         );
 
         assert_eq!(edge.data.as_string(), "path:5");
-        assert_eq!(edge.from, 1);
-        assert_eq!(edge.to, 2);
+        assert_eq!(edge.from, NodeId::from_index(1));
+        assert_eq!(edge.to, NodeId::from_index(2));
         assert_eq!(edge.weight, 1.0);
     }
 }

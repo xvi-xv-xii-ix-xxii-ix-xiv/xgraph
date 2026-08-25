@@ -6,6 +6,8 @@
 //! across all edges or filtered by specific edge types.
 
 #[cfg(feature = "hgraph")]
+use crate::core::view::NodeId;
+#[cfg(feature = "hgraph")]
 use crate::hgraph::h_graph::HeterogeneousGraph;
 #[cfg(feature = "hgraph")]
 use std::fmt::Debug;
@@ -21,7 +23,7 @@ use std::hash::Hash;
 pub enum ConnectivityError {
     /// Indicates a node referenced in the graph does not exist.
     #[error("Invalid node reference: node ID {0} not found")]
-    InvalidNodeReference(usize),
+    InvalidNodeReference(NodeId),
 }
 
 #[cfg(feature = "hgraph")]
@@ -62,7 +64,7 @@ pub trait HeteroConnectivity<W, N, E> {
     ///
     /// # Returns
     /// A `Result` containing a vector of vectors, where each inner vector represents a weakly connected component.
-    fn find_weakly_connected_components(&self) -> Result<Vec<Vec<usize>>>;
+    fn find_weakly_connected_components(&self) -> Result<Vec<Vec<NodeId>>>;
 
     /// Finds strongly connected components in the graph.
     ///
@@ -71,7 +73,7 @@ pub trait HeteroConnectivity<W, N, E> {
     ///
     /// # Returns
     /// A `Result` containing a vector of vectors, where each inner vector represents a strongly connected component.
-    fn find_strongly_connected_components(&self) -> Result<Vec<Vec<usize>>>;
+    fn find_strongly_connected_components(&self) -> Result<Vec<Vec<NodeId>>>;
 
     /// Finds connected components based on graph directionality.
     ///
@@ -80,7 +82,7 @@ pub trait HeteroConnectivity<W, N, E> {
     ///
     /// # Returns
     /// A `Result` containing a vector of vectors, where each inner vector represents a connected component.
-    fn find_connected_components(&self) -> Result<Vec<Vec<usize>>> {
+    fn find_connected_components(&self) -> Result<Vec<Vec<NodeId>>> {
         if self.is_directed() {
             self.find_strongly_connected_components()
         } else {
@@ -130,7 +132,7 @@ pub trait HeteroConnectivity<W, N, E> {
     fn find_weakly_connected_components_by_types(
         &self,
         allowed_edge_types: &[E],
-    ) -> Result<Vec<Vec<usize>>>;
+    ) -> Result<Vec<Vec<NodeId>>>;
 
     /// Finds strongly connected components considering only specified edge types.
     ///
@@ -142,7 +144,7 @@ pub trait HeteroConnectivity<W, N, E> {
     fn find_strongly_connected_components_by_types(
         &self,
         allowed_edge_types: &[E],
-    ) -> Result<Vec<Vec<usize>>>;
+    ) -> Result<Vec<Vec<NodeId>>>;
 
     /// Finds connected components based on graph directionality, considering only specified edge types.
     ///
@@ -157,7 +159,7 @@ pub trait HeteroConnectivity<W, N, E> {
     fn find_connected_components_by_types(
         &self,
         allowed_edge_types: &[E],
-    ) -> Result<Vec<Vec<usize>>> {
+    ) -> Result<Vec<Vec<NodeId>>> {
         if self.is_directed() {
             self.find_strongly_connected_components_by_types(allowed_edge_types)
         } else {
@@ -216,12 +218,12 @@ where
     N: Clone + Eq + Hash + Debug + crate::hgraph::h_node::NodeType,
     E: Clone + Default + Debug + PartialEq + crate::hgraph::h_edge::EdgeType,
 {
-    fn find_weakly_connected_components(&self) -> Result<Vec<Vec<usize>>> {
+    fn find_weakly_connected_components(&self) -> Result<Vec<Vec<NodeId>>> {
         crate::core::Connectivity::weakly_connected_components(self)
             .map_err(ConnectivityError::from)
     }
 
-    fn find_strongly_connected_components(&self) -> Result<Vec<Vec<usize>>> {
+    fn find_strongly_connected_components(&self) -> Result<Vec<Vec<NodeId>>> {
         crate::core::Connectivity::strongly_connected_components(self)
             .map_err(ConnectivityError::from)
     }
@@ -237,7 +239,7 @@ where
     fn find_weakly_connected_components_by_types(
         &self,
         allowed_edge_types: &[E],
-    ) -> Result<Vec<Vec<usize>>> {
+    ) -> Result<Vec<Vec<NodeId>>> {
         crate::core::Connectivity::weakly_connected_components(
             &self.of_edge_data(allowed_edge_types),
         )
@@ -247,7 +249,7 @@ where
     fn find_strongly_connected_components_by_types(
         &self,
         allowed_edge_types: &[E],
-    ) -> Result<Vec<Vec<usize>>> {
+    ) -> Result<Vec<Vec<NodeId>>> {
         crate::core::Connectivity::strongly_connected_components(
             &self.of_edge_data(allowed_edge_types),
         )
@@ -274,6 +276,7 @@ where
 #[allow(deprecated)]
 mod tests {
     use super::*;
+
     use crate::hgraph::h_edge::EdgeType;
     use crate::hgraph::h_node::NodeType;
 

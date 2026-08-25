@@ -4,6 +4,8 @@
 //! A bridge is an edge whose removal increases the number of connected components in the graph.
 
 #[cfg(feature = "hgraph")]
+use crate::core::view::{EdgeId, NodeId};
+#[cfg(feature = "hgraph")]
 use crate::hgraph::h_graph::HeterogeneousGraph;
 #[cfg(feature = "hgraph")]
 use std::collections::{HashMap, HashSet};
@@ -13,12 +15,12 @@ use std::fmt::Debug;
 #[cfg(feature = "hgraph")]
 #[derive(Debug)]
 pub struct BridgeContext {
-    visited: HashSet<usize>,
-    discovery: HashMap<usize, u32>,
-    lowest: HashMap<usize, u32>,
+    visited: HashSet<NodeId>,
+    discovery: HashMap<NodeId, u32>,
+    lowest: HashMap<NodeId, u32>,
     #[allow(dead_code)]
-    parent: HashMap<usize, usize>,
-    bridges: Vec<(usize, usize, String)>, // (from, to, edge_type)
+    parent: HashMap<NodeId, NodeId>,
+    bridges: Vec<(NodeId, NodeId, String)>, // (from, to, edge_type)
     time: u32,
 }
 
@@ -51,18 +53,18 @@ impl Default for BridgeContext {
 )]
 pub trait HeteroBridges {
     /// Finds all bridges in the graph, considering all edges.
-    fn find_bridges(&self) -> Vec<(usize, usize, String)>;
+    fn find_bridges(&self) -> Vec<(NodeId, NodeId, String)>;
 
     /// Sorts bridges by node indices and edge type for consistent output.
-    fn sort_bridges(bridges: &mut Vec<(usize, usize, String)>);
+    fn sort_bridges(bridges: &mut Vec<(NodeId, NodeId, String)>);
 
     /// Internal DFS method for bridge detection.
-    fn bridge_dfs(&self, node: usize, context: &mut BridgeContext);
+    fn bridge_dfs(&self, node: NodeId, context: &mut BridgeContext);
 
-    fn find_bridges_by_types(&self, edge_types: &[&str]) -> Vec<(usize, usize, String)>;
+    fn find_bridges_by_types(&self, edge_types: &[&str]) -> Vec<(NodeId, NodeId, String)>;
     fn bridge_dfs_filtered_by_types(
         &self,
-        node: usize,
+        node: NodeId,
         context: &mut BridgeContext,
         edge_types: &[&str],
     );
@@ -77,17 +79,17 @@ where
     N: crate::hgraph::h_node::NodeType,
     E: crate::hgraph::h_edge::EdgeType + Default,
 {
-    fn find_bridges(&self) -> Vec<(usize, usize, String)> {
+    fn find_bridges(&self) -> Vec<(NodeId, NodeId, String)> {
         self.labelled_bridges(crate::core::Bridges::bridge_edges(self).unwrap_or_default())
     }
 
-    fn find_bridges_by_types(&self, edge_types: &[&str]) -> Vec<(usize, usize, String)> {
+    fn find_bridges_by_types(&self, edge_types: &[&str]) -> Vec<(NodeId, NodeId, String)> {
         let edges =
             crate::core::Bridges::bridge_edges(&self.of_edge_kinds(edge_types)).unwrap_or_default();
         self.labelled_bridges(edges)
     }
 
-    fn sort_bridges(bridges: &mut Vec<(usize, usize, String)>) {
+    fn sort_bridges(bridges: &mut Vec<(NodeId, NodeId, String)>) {
         bridges.iter_mut().for_each(|(u, v, _)| {
             if u > v {
                 std::mem::swap(u, v);
@@ -98,14 +100,14 @@ where
         });
     }
 
-    fn bridge_dfs(&self, node: usize, context: &mut BridgeContext) {
+    fn bridge_dfs(&self, node: NodeId, context: &mut BridgeContext) {
         let mut state = crate::core::TarjanState::default();
         if crate::core::Bridges::tarjan_from(self, node, &mut state).is_err() {
             return;
         }
 
         context.visited.extend(state.discovery.keys().copied());
-        // `BridgeContext` counts in `u32`; the shared state counts in `usize`.
+        // `BridgeContext` counts in `u32`; the shared state counts in `NodeId`.
         context
             .discovery
             .extend(state.discovery.iter().map(|(&k, &v)| (k, v as u32)));
@@ -118,7 +120,7 @@ where
 
     fn bridge_dfs_filtered_by_types(
         &self,
-        node: usize,
+        node: NodeId,
         context: &mut BridgeContext,
         edge_types: &[&str],
     ) {
@@ -129,7 +131,7 @@ where
         }
 
         context.visited.extend(state.discovery.keys().copied());
-        // `BridgeContext` counts in `u32`; the shared state counts in `usize`.
+        // `BridgeContext` counts in `u32`; the shared state counts in `NodeId`.
         context
             .discovery
             .extend(state.discovery.iter().map(|(&k, &v)| (k, v as u32)));
@@ -150,8 +152,8 @@ where
 {
     /// Turns bridge edge IDs into the `(from, to, kind)` triples this module reports,
     /// normalized and sorted so the output is reproducible.
-    fn labelled_bridges(&self, edges: Vec<usize>) -> Vec<(usize, usize, String)> {
-        let mut bridges: Vec<(usize, usize, String)> = edges
+    fn labelled_bridges(&self, edges: Vec<EdgeId>) -> Vec<(NodeId, NodeId, String)> {
+        let mut bridges: Vec<(NodeId, NodeId, String)> = edges
             .into_iter()
             .filter_map(|edge| {
                 let (from, to) = crate::core::GraphView::edge_endpoints(self, edge)?;
@@ -175,6 +177,7 @@ where
 #[allow(deprecated)]
 mod tests {
     use super::*;
+    use crate::core::view::NodeId;
     use crate::hgraph::h_edge::EdgeType;
     use crate::hgraph::h_node::NodeType;
 
@@ -240,7 +243,11 @@ mod tests {
         // 1-2 edge is. The previous implementation reported all three, because it excluded
         // the parent *node* instead of the specific edge it had arrived on.
         let bridges = graph.find_bridges_by_types(&["bridge", "road"]);
-        let expected_bridges = vec![(1, 2, "bridge".to_string())];
+        let expected_bridges = vec![(
+            NodeId::from_index(1),
+            NodeId::from_index(2),
+            "bridge".to_string(),
+        )];
 
         let bridges_set: HashSet<_> = bridges.into_iter().collect();
         let expected_set: HashSet<_> = expected_bridges.into_iter().collect();
@@ -248,7 +255,11 @@ mod tests {
 
         // Ищем мосты для типа "path"
         let bridges = graph.find_bridges_by_types(&["path"]);
-        let expected_bridges = vec![(0, 2, "path".to_string())];
+        let expected_bridges = vec![(
+            NodeId::from_index(0),
+            NodeId::from_index(2),
+            "path".to_string(),
+        )];
 
         let bridges_set: HashSet<_> = bridges.into_iter().collect();
         let expected_set: HashSet<_> = expected_bridges.into_iter().collect();

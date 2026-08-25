@@ -1,4 +1,5 @@
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use xgraph::core::NodeId;
 use xgraph::core::ShortestPath;
 use xgraph::graph::graph::Graph;
 
@@ -8,13 +9,13 @@ fn benchmark_dijkstra(c: &mut Criterion) {
     for i in 0..1000 {
         graph.add_node(i);
         if i > 0 {
-            let _ = graph.add_edge(i - 1, i, 1, ());
+            let _ = graph.add_edge(NodeId::from_index(i - 1), NodeId::from_index(i), 1, ());
         }
     }
 
     c.bench_function("dijkstra 1000 nodes", |b| {
         b.iter(|| {
-            let _ = black_box(graph.dijkstra(0)); // Используем black_box для предотвращения оптимизаций
+            let _ = black_box(graph.dijkstra(NodeId::from_index(0))); // Используем black_box для предотвращения оптимизаций
         });
     });
 
@@ -23,13 +24,13 @@ fn benchmark_dijkstra(c: &mut Criterion) {
     for i in 0..10_000 {
         graph_large.add_node(i);
         if i > 0 {
-            let _ = graph_large.add_edge(i - 1, i, 1, ());
+            let _ = graph_large.add_edge(NodeId::from_index(i - 1), NodeId::from_index(i), 1, ());
         }
     }
 
     c.bench_function("dijkstra 10,000 nodes", |b| {
         b.iter(|| {
-            let _ = black_box(graph_large.dijkstra(0)); // Используем black_box
+            let _ = black_box(graph_large.dijkstra(NodeId::from_index(0))); // Используем black_box
         });
     });
 }

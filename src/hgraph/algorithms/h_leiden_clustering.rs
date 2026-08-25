@@ -8,6 +8,8 @@
 // Error handling additions
 
 #[cfg(feature = "hgraph")]
+use crate::core::view::NodeId;
+#[cfg(feature = "hgraph")]
 use crate::hgraph::h_graph::HeterogeneousGraph;
 #[cfg(feature = "hgraph")]
 use std::collections::HashMap;
@@ -37,13 +39,13 @@ where
     E: Clone + Default + std::fmt::Debug + PartialEq + crate::hgraph::h_edge::EdgeType,
 {
     /// Detects communities with the given resolution.
-    fn detect_communities(&self, gamma: f64) -> Result<HashMap<usize, Vec<usize>>>;
+    fn detect_communities(&self, gamma: f64) -> Result<HashMap<usize, Vec<NodeId>>>;
 
     /// Detects communities with full control over the algorithm's settings.
     fn detect_communities_with_config(
         &self,
         config: CommunityConfig,
-    ) -> Result<HashMap<usize, Vec<usize>>>;
+    ) -> Result<HashMap<usize, Vec<NodeId>>>;
 
     /// Detects communities using only edges whose data appears in `allowed_edge_types`.
     ///
@@ -53,7 +55,7 @@ where
         &self,
         allowed_edge_types: &[E],
         config: CommunityConfig,
-    ) -> Result<HashMap<usize, Vec<usize>>>;
+    ) -> Result<HashMap<usize, Vec<NodeId>>>;
 }
 
 #[cfg(feature = "hgraph")]
@@ -64,7 +66,7 @@ where
     N: Clone + Eq + std::hash::Hash + std::fmt::Debug + crate::hgraph::h_node::NodeType,
     E: Clone + Default + std::fmt::Debug + PartialEq + crate::hgraph::h_edge::EdgeType,
 {
-    fn detect_communities(&self, gamma: f64) -> Result<HashMap<usize, Vec<usize>>> {
+    fn detect_communities(&self, gamma: f64) -> Result<HashMap<usize, Vec<NodeId>>> {
         self.detect_communities_with_config(CommunityConfig {
             gamma,
             ..CommunityConfig::default()
@@ -74,7 +76,7 @@ where
     fn detect_communities_with_config(
         &self,
         config: CommunityConfig,
-    ) -> Result<HashMap<usize, Vec<usize>>> {
+    ) -> Result<HashMap<usize, Vec<NodeId>>> {
         self.detect_communities_by_types(&[], config)
     }
 
@@ -82,13 +84,13 @@ where
         &self,
         allowed_edge_types: &[E],
         config: CommunityConfig,
-    ) -> Result<HashMap<usize, Vec<usize>>> {
+    ) -> Result<HashMap<usize, Vec<NodeId>>> {
         // Nodes left with no admitted edge have always been dropped from the result rather
         // than reported as singleton communities. A node filter composed onto the edge
         // filter says that directly, in place of the manual index compaction this used to
         // do by hand.
         let by_data = self.of_edge_data(allowed_edge_types);
-        let connected: std::collections::HashSet<usize> =
+        let connected: std::collections::HashSet<NodeId> =
             crate::core::GraphView::node_ids(&by_data)
                 .filter(|&node| {
                     crate::core::GraphView::links(&by_data, node)
@@ -108,6 +110,7 @@ where
 #[cfg(feature = "hgraph")]
 mod tests {
     use super::*;
+    use crate::core::view::NodeId;
     use crate::hgraph::h_edge::EdgeType;
     use crate::hgraph::h_node::NodeType;
 
@@ -170,10 +173,17 @@ mod tests {
         let mut found_clique = false;
         let mut found_pair = false;
         for nodes in communities.values() {
-            if nodes.len() == 3 && nodes.contains(&0) && nodes.contains(&1) && nodes.contains(&2) {
+            if nodes.len() == 3
+                && nodes.contains(&NodeId::from_index(0))
+                && nodes.contains(&NodeId::from_index(1))
+                && nodes.contains(&NodeId::from_index(2))
+            {
                 found_clique = true;
             }
-            if nodes.len() == 2 && nodes.contains(&3) && nodes.contains(&4) {
+            if nodes.len() == 2
+                && nodes.contains(&NodeId::from_index(3))
+                && nodes.contains(&NodeId::from_index(4))
+            {
                 found_pair = true;
             }
         }
@@ -210,10 +220,17 @@ mod tests {
         let mut found_clique = false;
         let mut found_pair = false;
         for nodes in communities1.values() {
-            if nodes.len() == 3 && nodes.contains(&0) && nodes.contains(&1) && nodes.contains(&2) {
+            if nodes.len() == 3
+                && nodes.contains(&NodeId::from_index(0))
+                && nodes.contains(&NodeId::from_index(1))
+                && nodes.contains(&NodeId::from_index(2))
+            {
                 found_clique = true;
             }
-            if nodes.len() == 2 && nodes.contains(&3) && nodes.contains(&4) {
+            if nodes.len() == 2
+                && nodes.contains(&NodeId::from_index(3))
+                && nodes.contains(&NodeId::from_index(4))
+            {
                 found_pair = true;
             }
         }
@@ -244,9 +261,9 @@ mod tests {
         let graph = create_test_graph();
         let communities = graph.detect_communities(1.0).unwrap();
 
-        let mut members: Vec<usize> = communities.values().flatten().copied().collect();
+        let mut members: Vec<NodeId> = communities.values().flatten().copied().collect();
         members.sort_unstable();
-        let mut expected: Vec<usize> = graph.nodes.iter().map(|(id, _)| id).collect();
+        let mut expected: Vec<NodeId> = graph.node_ids().collect();
         expected.sort_unstable();
         assert_eq!(members, expected);
     }
@@ -255,7 +272,12 @@ mod tests {
     fn test_multiple_edges() {
         let mut graph = create_test_graph();
         graph
-            .add_edge(0, 1, 2.0, TestEdge("colleague".to_string()))
+            .add_edge(
+                NodeId::from_index(0),
+                NodeId::from_index(1),
+                2.0,
+                TestEdge("colleague".to_string()),
+            )
             .unwrap();
 
         let config = CommunityConfig {
@@ -273,10 +295,17 @@ mod tests {
         let mut found_clique = false;
         let mut found_pair = false;
         for nodes in communities.values() {
-            if nodes.len() == 3 && nodes.contains(&0) && nodes.contains(&1) && nodes.contains(&2) {
+            if nodes.len() == 3
+                && nodes.contains(&NodeId::from_index(0))
+                && nodes.contains(&NodeId::from_index(1))
+                && nodes.contains(&NodeId::from_index(2))
+            {
                 found_clique = true;
             }
-            if nodes.len() == 2 && nodes.contains(&3) && nodes.contains(&4) {
+            if nodes.len() == 2
+                && nodes.contains(&NodeId::from_index(3))
+                && nodes.contains(&NodeId::from_index(4))
+            {
                 found_pair = true;
             }
         }
@@ -309,10 +338,17 @@ mod tests {
         let mut found_clique = false;
         let mut found_pair = false;
         for nodes in communities.values() {
-            if nodes.len() == 3 && nodes.contains(&0) && nodes.contains(&1) && nodes.contains(&2) {
+            if nodes.len() == 3
+                && nodes.contains(&NodeId::from_index(0))
+                && nodes.contains(&NodeId::from_index(1))
+                && nodes.contains(&NodeId::from_index(2))
+            {
                 found_clique = true;
             }
-            if nodes.len() == 2 && nodes.contains(&3) && nodes.contains(&4) {
+            if nodes.len() == 2
+                && nodes.contains(&NodeId::from_index(3))
+                && nodes.contains(&NodeId::from_index(4))
+            {
                 found_pair = true;
             }
         }
@@ -332,7 +368,12 @@ mod tests {
     fn test_community_detection_by_types_isolated() {
         let mut graph = create_test_graph();
         graph
-            .add_edge(1, 2, 1.0, TestEdge("colleague".to_string()))
+            .add_edge(
+                NodeId::from_index(1),
+                NodeId::from_index(2),
+                1.0,
+                TestEdge("colleague".to_string()),
+            )
             .unwrap();
 
         let config = CommunityConfig {
@@ -349,10 +390,17 @@ mod tests {
         let mut found_clique = false;
         let mut found_pair = false;
         for nodes in communities.values() {
-            if nodes.len() == 3 && nodes.contains(&0) && nodes.contains(&1) && nodes.contains(&2) {
+            if nodes.len() == 3
+                && nodes.contains(&NodeId::from_index(0))
+                && nodes.contains(&NodeId::from_index(1))
+                && nodes.contains(&NodeId::from_index(2))
+            {
                 found_clique = true;
             }
-            if nodes.len() == 2 && nodes.contains(&3) && nodes.contains(&4) {
+            if nodes.len() == 2
+                && nodes.contains(&NodeId::from_index(3))
+                && nodes.contains(&NodeId::from_index(4))
+            {
                 found_pair = true;
             }
         }

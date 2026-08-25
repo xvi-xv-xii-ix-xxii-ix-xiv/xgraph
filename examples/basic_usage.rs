@@ -37,6 +37,7 @@ use xgraph::core::Bridges;
 use xgraph::core::Centrality;
 use xgraph::core::Connectivity;
 use xgraph::core::DominatingSet;
+use xgraph::core::NodeId;
 use xgraph::core::Traversal;
 use xgraph::core::{CommunityConfig, CommunityDetection};
 use xgraph::graph::conversion::GraphConversion;
@@ -82,7 +83,7 @@ fn create_graph_from_matrix(
 /// # Arguments
 /// - `graph`: A reference to the graph to analyze.
 fn print_graph_details(graph: &Graph<WeightType, (), ()>) {
-    let nodes: Vec<(usize, &())> = graph.all_nodes().collect();
+    let nodes: Vec<(NodeId, &())> = graph.all_nodes().collect();
     let edges = graph.get_all_edges();
 
     println!("\n================== Graph Details ==================");
@@ -185,9 +186,9 @@ fn print_connectivity(
 ) -> Result<(), GraphAnalysisError> {
     println!("\n[Connectivity and Paths]");
     if node_count >= 6 {
-        let has_path = graph.has_path(0, 5)?;
+        let has_path = graph.has_path(NodeId::from_index(0), NodeId::from_index(5))?;
         println!("Path from 0 to 5 exists: {}", has_path);
-        let bfs_path = graph.bfs_path(0, 5)?;
+        let bfs_path = graph.bfs_path(NodeId::from_index(0), NodeId::from_index(5))?;
         println!("Shortest path 0->5: {:?}", bfs_path);
     } else {
         println!("Not enough nodes for path example (need at least 6)");
@@ -512,10 +513,20 @@ fn main() -> Result<(), GraphAnalysisError> {
 
     let mut graph = create_graph_from_matrix(matrix, false)?;
 
-    let _ = graph.set_node_attribute(1, "color".into(), "red".into());
-    let _ = graph.set_node_attribute(2, "color".into(), "blue".into());
-    let _ = graph.set_edge_attribute(1, 2, "type".into(), "road".into());
-    let _ = graph.set_edge_attribute(2, 3, "type".into(), "rail".into());
+    let _ = graph.set_node_attribute(NodeId::from_index(1), "color".into(), "red".into());
+    let _ = graph.set_node_attribute(NodeId::from_index(2), "color".into(), "blue".into());
+    let _ = graph.set_edge_attribute(
+        NodeId::from_index(1),
+        NodeId::from_index(2),
+        "type".into(),
+        "road".into(),
+    );
+    let _ = graph.set_edge_attribute(
+        NodeId::from_index(2),
+        NodeId::from_index(3),
+        "type".into(),
+        "rail".into(),
+    );
 
     print_graph_details(&graph);
     analyze_graph(&mut graph)?;

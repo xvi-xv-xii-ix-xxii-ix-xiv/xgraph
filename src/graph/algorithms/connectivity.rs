@@ -30,6 +30,7 @@
 //! ```
 
 use crate::core::algo::traversal::TraversalError;
+use crate::core::view::NodeId;
 use crate::graph::graph::Graph;
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -39,7 +40,7 @@ use std::hash::Hash;
 pub enum ConnectivityError {
     /// Indicates an invalid node was encountered during computation.
     #[error("Invalid node reference: node ID {0} not found")]
-    InvalidNode(usize),
+    InvalidNode(NodeId),
     /// Indicates an error during graph transposition.
     #[error("Graph transposition failed: {0}")]
     TransposeError(String),
@@ -92,9 +93,9 @@ pub trait Connectivity<W, N, E> {
     /// Treats the graph as undirected by considering all edge connections regardless of direction.
     ///
     /// # Returns
-    /// - `Ok(Vec<Vec<usize>>)`: Vector of vectors containing node IDs for each component.
+    /// - `Ok(Vec<Vec<NodeId>>)`: Vector of vectors containing node IDs for each component.
     /// - `Err(ConnectivityError)`: If computation fails due to invalid nodes.
-    fn find_weakly_connected_components(&self) -> Result<Vec<Vec<usize>>, ConnectivityError>;
+    fn find_weakly_connected_components(&self) -> Result<Vec<Vec<NodeId>>, ConnectivityError>;
 
     /// Finds strongly connected components using Kosaraju's algorithm.
     ///
@@ -103,9 +104,9 @@ pub trait Connectivity<W, N, E> {
     /// 2. DFS on transposed graph in reverse finish order
     ///
     /// # Returns
-    /// - `Ok(Vec<Vec<usize>>)`: Vector of vectors containing node IDs for each component.
+    /// - `Ok(Vec<Vec<NodeId>>)`: Vector of vectors containing node IDs for each component.
     /// - `Err(ConnectivityError)`: If computation fails due to invalid nodes or transposition errors.
-    fn find_strongly_connected_components(&self) -> Result<Vec<Vec<usize>>, ConnectivityError>;
+    fn find_strongly_connected_components(&self) -> Result<Vec<Vec<NodeId>>, ConnectivityError>;
 
     /// Automatically selects appropriate connectivity type based on graph directionality.
     ///
@@ -113,9 +114,9 @@ pub trait Connectivity<W, N, E> {
     /// `find_weakly_connected_components` for undirected graphs.
     ///
     /// # Returns
-    /// - `Ok(Vec<Vec<usize>>)`: Vector of vectors containing node IDs for each component.
+    /// - `Ok(Vec<Vec<NodeId>>)`: Vector of vectors containing node IDs for each component.
     /// - `Err(ConnectivityError)`: If computation fails.
-    fn find_connected_components(&self) -> Result<Vec<Vec<usize>>, ConnectivityError> {
+    fn find_connected_components(&self) -> Result<Vec<Vec<NodeId>>, ConnectivityError> {
         if self.is_directed().unwrap_or(false) {
             self.find_strongly_connected_components()
         } else {
@@ -172,12 +173,12 @@ where
     N: Clone + Eq + Hash + Debug,
     E: Clone + Default + Debug,
 {
-    fn find_weakly_connected_components(&self) -> Result<Vec<Vec<usize>>, ConnectivityError> {
+    fn find_weakly_connected_components(&self) -> Result<Vec<Vec<NodeId>>, ConnectivityError> {
         crate::core::Connectivity::weakly_connected_components(self)
             .map_err(ConnectivityError::from)
     }
 
-    fn find_strongly_connected_components(&self) -> Result<Vec<Vec<usize>>, ConnectivityError> {
+    fn find_strongly_connected_components(&self) -> Result<Vec<Vec<NodeId>>, ConnectivityError> {
         crate::core::Connectivity::strongly_connected_components(self)
             .map_err(ConnectivityError::from)
     }

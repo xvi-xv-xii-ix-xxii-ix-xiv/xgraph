@@ -27,6 +27,7 @@
 //! println!("Detected {} communities", communities.len());
 //! ```
 
+use crate::core::view::NodeId;
 use crate::graph::graph::Graph;
 use std::collections::HashMap;
 use std::fmt::Debug;
@@ -70,13 +71,13 @@ where
     fn detect_communities(
         &self,
         gamma: f64,
-    ) -> Result<HashMap<usize, Vec<usize>>, CommunityDetectionError>;
+    ) -> Result<HashMap<usize, Vec<NodeId>>, CommunityDetectionError>;
 
     /// Detects communities with full control over the algorithm's settings.
     fn detect_communities_with_config(
         &self,
         config: CommunityConfig,
-    ) -> Result<HashMap<usize, Vec<usize>>, CommunityDetectionError>;
+    ) -> Result<HashMap<usize, Vec<NodeId>>, CommunityDetectionError>;
 }
 
 #[allow(deprecated)]
@@ -89,14 +90,14 @@ where
     fn detect_communities(
         &self,
         gamma: f64,
-    ) -> Result<HashMap<usize, Vec<usize>>, CommunityDetectionError> {
+    ) -> Result<HashMap<usize, Vec<NodeId>>, CommunityDetectionError> {
         crate::core::CommunityDetection::detect_communities(self, gamma)
     }
 
     fn detect_communities_with_config(
         &self,
         config: CommunityConfig,
-    ) -> Result<HashMap<usize, Vec<usize>>, CommunityDetectionError> {
+    ) -> Result<HashMap<usize, Vec<NodeId>>, CommunityDetectionError> {
         crate::core::CommunityDetection::detect_communities_with_config(self, config)
     }
 }
@@ -105,6 +106,7 @@ where
 #[allow(deprecated)]
 mod tests {
     use super::*;
+    use crate::core::view::NodeId;
 
     fn create_test_graph() -> Graph<f64, String, String> {
         let mut graph = Graph::new(false);
@@ -140,10 +142,14 @@ mod tests {
         let mut found_clique = false;
         let mut found_isolated = false;
         for (_, nodes) in communities {
-            if nodes.len() == 3 && nodes.contains(&0) && nodes.contains(&1) && nodes.contains(&2) {
+            if nodes.len() == 3
+                && nodes.contains(&NodeId::from_index(0))
+                && nodes.contains(&NodeId::from_index(1))
+                && nodes.contains(&NodeId::from_index(2))
+            {
                 found_clique = true;
             }
-            if nodes.len() == 1 && nodes.contains(&3) {
+            if nodes.len() == 1 && nodes.contains(&NodeId::from_index(3)) {
                 found_isolated = true;
             }
         }
@@ -179,7 +185,7 @@ mod tests {
         let node = graph.add_node("Single".to_string());
         let communities = graph.detect_communities(1.0).unwrap();
         assert_eq!(communities.len(), 1);
-        assert_eq!(communities.get(&node), Some(&vec![node]));
+        assert_eq!(communities.get(&node.index()), Some(&vec![node]));
     }
 
     #[test]
@@ -187,9 +193,9 @@ mod tests {
         let graph = create_test_graph();
         let communities = graph.detect_communities(1.0).unwrap();
 
-        let mut members: Vec<usize> = communities.values().flatten().copied().collect();
+        let mut members: Vec<NodeId> = communities.values().flatten().copied().collect();
         members.sort_unstable();
-        let mut expected: Vec<usize> = graph.nodes.iter().map(|(id, _)| id).collect();
+        let mut expected: Vec<NodeId> = graph.node_ids().collect();
         expected.sort_unstable();
         assert_eq!(members, expected);
     }

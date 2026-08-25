@@ -3,7 +3,7 @@
 //! The adapter lives with the concrete type and depends on `core`, never the other way
 //! round, so the abstraction stays free of any knowledge of slab storage.
 
-use crate::core::view::{EdgeId, GraphView, Link, NodeId};
+use crate::core::view::{EdgeId, Generations, GraphView, Link, NodeId};
 use crate::graph::edge::Edge;
 use crate::graph::graph::Graph;
 use crate::graph::node::Node;
@@ -11,15 +11,21 @@ use std::fmt::Debug;
 use std::hash::Hash;
 
 /// Iterator over the node IDs of a [`Graph`].
+///
+/// Slab slots are addressed by position, so each is paired with its current generation to
+/// form the identifier callers see.
 pub struct GraphNodeIds<'a, W, N> {
     inner: slab::Iter<'a, Node<W, N>>,
+    generations: &'a Generations,
 }
 
 impl<'a, W, N> Iterator for GraphNodeIds<'a, W, N> {
     type Item = NodeId;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.inner.next().map(|(id, _)| id)
+        self.inner
+            .next()
+            .map(|(index, _)| NodeId::new(index as u32, self.generations.generation(index)))
     }
 }
 
@@ -71,18 +77,19 @@ where
     }
 
     fn contains_node(&self, node: NodeId) -> bool {
-        self.nodes.contains(node)
+        self.node(node).is_some()
     }
 
     fn node_ids(&self) -> Self::NodeIds<'_> {
         GraphNodeIds {
             inner: self.nodes.iter(),
+            generations: self.node_generations(),
         }
     }
 
     fn links(&self, node: NodeId) -> Self::Links<'_> {
         GraphLinks {
-            inner: match self.nodes.get(node) {
+            inner: match self.node(node) {
                 Some(node) => node.neighbors.iter(),
                 // An unknown node has no links rather than being an error, which keeps the
                 // trait total and lets algorithms decide for themselves whether a missing
@@ -93,7 +100,7 @@ where
     }
 
     fn edge_endpoints(&self, edge: EdgeId) -> Option<(NodeId, NodeId)> {
-        self.edges.get(edge).map(|e: &Edge<W, E>| (e.from, e.to))
+        self.edge(edge).map(|e: &Edge<W, E>| (e.from, e.to))
     }
 }
 

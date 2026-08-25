@@ -1,17 +1,6 @@
 use std::collections::HashMap;
 
-/// A type alias for node IDs, typically used for indexing nodes in a graph.
-///
-/// This is an unsigned integer type (`usize`) to ensure non-negative indexing.
-pub type NodeId = usize;
-
-/// A type alias for edge IDs, used to address a single edge in the graph's edge storage.
-///
-/// Storing the edge ID alongside each neighbour entry lets the graph distinguish
-/// parallel edges between the same pair of nodes, which is required both for removing
-/// one specific edge and for algorithms (such as bridge detection) whose answer depends
-/// on edge multiplicity.
-pub type EdgeId = usize;
+pub use crate::core::view::{EdgeId, NodeId};
 
 /// A struct representing a graph node with data, neighbors, and attributes.
 ///
@@ -33,6 +22,7 @@ pub type EdgeId = usize;
 ///
 /// Creating a new node:
 /// ```rust
+/// use xgraph::core::{EdgeId, NodeId};
 /// use xgraph::graph::node::Node;
 /// let node = Node::<i32, &str>::new("City");
 /// assert_eq!(node.data, "City");
@@ -64,6 +54,7 @@ impl<W, N: Default> Default for Node<W, N> {
     ///
     /// # Examples
     /// ```rust
+    /// use xgraph::core::{EdgeId, NodeId};
     /// use xgraph::graph::node::Node;
     /// let node: Node<i32, String> = Node::default();
     /// assert_eq!(node.data, String::new());
@@ -90,6 +81,7 @@ impl<W, N> Node<W, N> {
     ///
     /// # Examples
     /// ```rust
+    /// use xgraph::core::{EdgeId, NodeId};
     /// use xgraph::graph::node::Node;
     /// let node = Node::<f64, i32>::new(42);
     /// assert_eq!(node.data, 42);
@@ -116,10 +108,11 @@ impl<W, N> Node<W, N> {
     ///
     /// # Examples
     /// ```rust
+    /// use xgraph::core::{EdgeId, NodeId};
     /// use xgraph::graph::node::Node;
     /// let mut node = Node::<i32, &str>::new("A");
-    /// node.add_neighbor(1, 0, 10);
-    /// assert_eq!(node.neighbors, vec![(1, 0, 10)]);
+    /// node.add_neighbor(NodeId::from_index(1), EdgeId::from_index(0), 10);
+    /// assert_eq!(node.neighbors[0].0.index(), 1);
     /// ```
     pub fn add_neighbor(&mut self, neighbor_id: NodeId, edge_id: EdgeId, weight: W) {
         self.neighbors.push((neighbor_id, edge_id, weight));
@@ -132,11 +125,13 @@ impl<W, N> Node<W, N> {
     ///
     /// # Examples
     /// ```rust
+    /// use xgraph::core::{EdgeId, NodeId};
     /// use xgraph::graph::node::Node;
     /// let mut node = Node::<i32, &str>::new("A");
-    /// node.add_neighbor(1, 0, 10);
-    /// node.add_neighbor(1, 1, 20);
-    /// assert_eq!(node.neighbor_ids().collect::<Vec<_>>(), vec![1, 1]);
+    /// node.add_neighbor(NodeId::from_index(1), EdgeId::from_index(0), 10);
+    /// node.add_neighbor(NodeId::from_index(1), EdgeId::from_index(1), 20);
+    /// let ids: Vec<_> = node.neighbor_ids().map(|id| id.index()).collect();
+    /// assert_eq!(ids, vec![1, 1]);
     /// ```
     pub fn neighbor_ids(&self) -> impl Iterator<Item = NodeId> + '_ {
         self.neighbors.iter().map(|&(id, _, _)| id)
@@ -146,10 +141,11 @@ impl<W, N> Node<W, N> {
     ///
     /// # Examples
     /// ```rust
+    /// use xgraph::core::{EdgeId, NodeId};
     /// use xgraph::graph::node::Node;
     /// let mut node = Node::<i32, &str>::new("A");
-    /// node.add_neighbor(1, 0, 10);
-    /// node.add_neighbor(1, 1, 20);
+    /// node.add_neighbor(NodeId::from_index(1), EdgeId::from_index(0), 10);
+    /// node.add_neighbor(NodeId::from_index(1), EdgeId::from_index(1), 20);
     /// assert_eq!(node.degree(), 2);
     /// ```
     pub fn degree(&self) -> usize {
@@ -167,6 +163,7 @@ impl<W, N> Node<W, N> {
     ///
     /// # Examples
     /// ```rust
+    /// use xgraph::core::{EdgeId, NodeId};
     /// use xgraph::graph::node::Node;
     /// let mut node = Node::<i32, &str>::new("A");
     /// node.attributes.insert("color".to_string(), "blue".to_string());
@@ -187,6 +184,7 @@ impl<W, N> Node<W, N> {
     ///
     /// # Examples
     /// ```rust
+    /// use xgraph::core::{EdgeId, NodeId};
     /// use xgraph::graph::node::Node;
     /// let mut node = Node::<i32, &str>::new("A");
     /// node.set_attribute("color".to_string(), "red".to_string());
@@ -200,6 +198,7 @@ impl<W, N> Node<W, N> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::view::{EdgeId, NodeId};
 
     #[test]
     fn test_node_creation() {
@@ -220,11 +219,20 @@ mod tests {
     #[test]
     fn test_add_neighbor() {
         let mut node = Node::<u32, i32>::new(1);
-        node.add_neighbor(2, 0, 10);
-        node.add_neighbor(3, 1, 20);
-        assert_eq!(node.neighbors, vec![(2, 0, 10), (3, 1, 20)]);
+        node.add_neighbor(NodeId::from_index(2), EdgeId::from_index(0), 10);
+        node.add_neighbor(NodeId::from_index(3), EdgeId::from_index(1), 20);
+        assert_eq!(
+            node.neighbors,
+            vec![
+                (NodeId::from_index(2), EdgeId::from_index(0), 10),
+                (NodeId::from_index(3), EdgeId::from_index(1), 20)
+            ]
+        );
         assert_eq!(node.degree(), 2);
-        assert_eq!(node.neighbor_ids().collect::<Vec<_>>(), vec![2, 3]);
+        assert_eq!(
+            node.neighbor_ids().collect::<Vec<_>>(),
+            vec![NodeId::from_index(2), NodeId::from_index(3)]
+        );
     }
 
     #[test]

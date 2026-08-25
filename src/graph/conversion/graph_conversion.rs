@@ -38,10 +38,11 @@
 //! original.add_edge(n1, n2, 10, true).unwrap();
 //!
 //! let string_graph = original.to_string_graph().unwrap();
-//! assert_eq!(string_graph.nodes.get(n1).unwrap().data, "0"); // Node data is node ID as string
+//! assert_eq!(string_graph.node(n1).unwrap().data, "0"); // Node data is node ID as string
 //! assert_eq!(string_graph.get_all_edges()[0].3, ""); // Edge data is empty string
 //! ```
 
+use crate::core::view::NodeId;
 use crate::graph::graph::Graph;
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -53,13 +54,13 @@ use std::hash::Hash;
 pub enum GraphConversionError {
     /// Indicates that an edge could not be added during conversion due to invalid node indices.
     #[error("Failed to add edge from node {0} to node {1} during conversion")]
-    EdgeAdditionFailed(usize, usize),
+    EdgeAdditionFailed(NodeId, NodeId),
     /// Indicates that setting a node attribute failed during conversion.
     #[error("Failed to set attribute '{1}' for node {0} during conversion")]
-    NodeAttributeError(usize, String),
+    NodeAttributeError(NodeId, String),
     /// Indicates that setting an edge attribute failed during conversion.
     #[error("Failed to set attribute '{2}' for edge from {0} to {1} during conversion")]
-    EdgeAttributeError(usize, usize, String),
+    EdgeAttributeError(NodeId, NodeId, String),
 }
 
 /// Trait for converting a graph between different node and edge data types.
@@ -142,7 +143,7 @@ pub trait GraphConversion<W, N, E> {
     /// let n2 = graph.add_node(());
     /// graph.add_edge(n1, n2, 3, ()).unwrap();
     /// let string_graph = graph.to_string_graph().unwrap();
-    /// assert_eq!(string_graph.nodes.get(n1).unwrap().data, "0"); // Node data is node ID as string
+    /// assert_eq!(string_graph.node(n1).unwrap().data, "0"); // Node data is node ID as string
     /// assert_eq!(string_graph.get_all_edges()[0].3, ""); // Edge data is empty string
     /// ```
     fn to_string_graph(&self) -> Result<Graph<W, String, String>, GraphConversionError>
@@ -167,8 +168,9 @@ where
 
         // Convert nodes: use default values for new node data, copy attributes.
         // Source IDs may be sparse, so record how each maps onto the new graph's IDs.
-        let mut id_map = HashMap::new();
+        let mut id_map: HashMap<NodeId, NodeId> = HashMap::new();
         for (id, node) in self.nodes.iter() {
+            let id = NodeId::from_index(id);
             let new_id = new_graph.add_node(N2::default());
             id_map.insert(id, new_id);
             for (key, value) in &node.attributes {
@@ -211,8 +213,9 @@ where
 
         // Convert nodes: use node ID as string data, copy attributes.
         // Track how each (possibly sparse) source ID maps onto the new graph's IDs.
-        let mut id_map = HashMap::new();
+        let mut id_map: HashMap<NodeId, NodeId> = HashMap::new();
         for (id, node) in self.nodes.iter() {
+            let id = NodeId::from_index(id);
             let new_id = new_graph.add_node(id.to_string());
             id_map.insert(id, new_id);
             for (key, value) in &node.attributes {

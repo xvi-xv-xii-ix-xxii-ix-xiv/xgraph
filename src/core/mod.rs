@@ -21,4 +21,4 @@ pub use algo::{
     ShortestPathError, TarjanState, Traversal, TraversalError,
 };
 pub use filter::{EdgeFiltered, NodeFiltered};
-pub use view::{EdgeId, GraphView, Link, NodeId};
+pub use view::{EdgeId, Generations, GraphView, Link, NodeId};

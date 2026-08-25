@@ -16,7 +16,7 @@
 //! Basic usage with a directed graph:
 //! ```rust
 //! use xgraph::graph::graph::Graph;
-//! use xgraph::graph::algorithms::search::Search;
+//! use xgraph::core::Traversal;
 //!
 //! let mut graph = Graph::<u32, &str, &str>::new(true);
 //! let a = graph.add_node("A");
@@ -28,6 +28,7 @@
 //! ```
 
 use crate::core::algo::traversal::TraversalError;
+use crate::core::view::NodeId;
 use crate::graph::graph::Graph;
 use std::collections::HashSet;
 use std::fmt::Debug;
@@ -40,7 +41,7 @@ use std::hash::Hash;
 pub enum SearchError {
     /// Indicates that a node referenced in the search does not exist in the graph.
     #[error("Invalid node reference: node ID {0} not found")]
-    InvalidNode(usize),
+    InvalidNode(NodeId),
 }
 
 impl From<TraversalError> for SearchError {
@@ -63,7 +64,7 @@ impl From<TraversalError> for SearchError {
 /// # Examples
 /// ```rust
 /// use xgraph::graph::graph::Graph;
-/// use xgraph::graph::algorithms::search::Search;
+/// use xgraph::core::Traversal;
 ///
 /// let mut graph = Graph::<u32, u32, ()>::new(true);
 /// let a = graph.add_node(0);
@@ -99,7 +100,7 @@ where
     /// # Examples
     /// ```rust
     /// use xgraph::graph::graph::Graph;
-    /// use xgraph::graph::algorithms::search::Search;
+    /// use xgraph::core::Traversal;
     ///
     /// let mut graph = Graph::<u32, u32, ()>::new(true);
     /// let a = graph.add_node(0);
@@ -111,7 +112,7 @@ where
     /// assert!(graph.has_path(a, c).unwrap());
     /// assert!(!graph.has_path(c, a).unwrap()); // Directed graph
     /// ```
-    fn has_path(&self, start: usize, target: usize) -> Result<bool, SearchError>;
+    fn has_path(&self, start: NodeId, target: NodeId) -> Result<bool, SearchError>;
 
     /// Finds the shortest path between nodes using BFS.
     ///
@@ -122,13 +123,13 @@ where
     /// - `target`: The ID of the target node.
     ///
     /// # Returns
-    /// - `Ok(Option<Vec<usize>>)`: A vector of node IDs representing the shortest path, or `None` if no path exists.
+    /// - `Ok(Option<Vec<NodeId>>)`: A vector of node IDs representing the shortest path, or `None` if no path exists.
     /// - `Err(SearchError)`: If either `start` or `target` is not a valid node.
     ///
     /// # Examples
     /// ```rust
     /// use xgraph::graph::graph::Graph;
-    /// use xgraph::graph::algorithms::search::Search;
+    /// use xgraph::core::Traversal;
     ///
     /// let mut graph = Graph::<u32, (), ()>::new(true);
     /// let nodes = (0..4).map(|i| graph.add_node(())).collect::<Vec<_>>();
@@ -141,7 +142,7 @@ where
     ///     Some(vec![nodes[0], nodes[1], nodes[2]])
     /// );
     /// ```
-    fn bfs_path(&self, start: usize, target: usize) -> Result<Option<Vec<usize>>, SearchError>;
+    fn bfs_path(&self, start: NodeId, target: NodeId) -> Result<Option<Vec<NodeId>>, SearchError>;
 
     /// Performs a recursive DFS to check for a path between nodes.
     ///
@@ -162,9 +163,9 @@ where
     )]
     fn dfs(
         &self,
-        current: usize,
-        target: usize,
-        visited: &mut HashSet<usize>,
+        current: NodeId,
+        target: NodeId,
+        visited: &mut HashSet<NodeId>,
     ) -> Result<bool, SearchError>;
 
     /// Checks if a node exists in the graph.
@@ -180,15 +181,15 @@ where
     ///
     /// # Examples
     /// ```rust
+    /// use xgraph::core::NodeId;
     /// use xgraph::graph::graph::Graph;
-    /// use xgraph::graph::algorithms::search::Search;
     ///
     /// let mut graph = Graph::<i32, (), ()>::new(false);
     /// let n0 = graph.add_node(());
-    /// assert!(graph.has_node(n0).unwrap());
-    /// assert!(!graph.has_node(999).unwrap());
+    /// assert!(graph.contains_node(n0));
+    /// assert!(!graph.contains_node(NodeId::from_index(999)));
     /// ```
-    fn has_node(&self, node: usize) -> Result<bool, SearchError>;
+    fn has_node(&self, node: NodeId) -> Result<bool, SearchError>;
 
     /// Detects whether the graph contains any cycles.
     ///
@@ -203,7 +204,7 @@ where
     /// # Examples
     /// ```rust
     /// use xgraph::graph::graph::Graph;
-    /// use xgraph::graph::algorithms::search::Search;
+    /// use xgraph::core::Traversal;
     ///
     /// let mut graph = Graph::<u32, (), ()>::new(true);
     /// let nodes = (0..3).map(|i| graph.add_node(())).collect::<Vec<_>>();
@@ -228,9 +229,9 @@ where
     /// - `Err(SearchError)`: If `node` is not a valid node.
     fn has_cycle_directed(
         &self,
-        node: usize,
-        visited: &mut HashSet<usize>,
-        recursion_stack: &mut HashSet<usize>,
+        node: NodeId,
+        visited: &mut HashSet<NodeId>,
+        recursion_stack: &mut HashSet<NodeId>,
     ) -> Result<bool, SearchError>;
 
     /// Helper method for cycle detection in undirected graphs.
@@ -247,9 +248,9 @@ where
     /// - `Err(SearchError)`: If `node` is not a valid node.
     fn has_cycle_undirected(
         &self,
-        node: usize,
-        parent: Option<usize>,
-        visited: &mut HashSet<usize>,
+        node: NodeId,
+        parent: Option<NodeId>,
+        visited: &mut HashSet<NodeId>,
     ) -> Result<bool, SearchError>;
 }
 
@@ -260,19 +261,19 @@ where
     N: Clone + Eq + Hash + Debug,
     E: Clone + Default + Debug,
 {
-    fn has_path(&self, start: usize, target: usize) -> Result<bool, SearchError> {
+    fn has_path(&self, start: NodeId, target: NodeId) -> Result<bool, SearchError> {
         crate::core::Traversal::has_path(self, start, target).map_err(SearchError::from)
     }
 
-    fn bfs_path(&self, start: usize, target: usize) -> Result<Option<Vec<usize>>, SearchError> {
+    fn bfs_path(&self, start: NodeId, target: NodeId) -> Result<Option<Vec<NodeId>>, SearchError> {
         crate::core::Traversal::bfs_path(self, start, target).map_err(SearchError::from)
     }
 
     fn dfs(
         &self,
-        current: usize,
-        target: usize,
-        visited: &mut HashSet<usize>,
+        current: NodeId,
+        target: NodeId,
+        visited: &mut HashSet<NodeId>,
     ) -> Result<bool, SearchError> {
         if !crate::core::GraphView::contains_node(self, current) {
             return Err(SearchError::InvalidNode(current));
@@ -284,7 +285,7 @@ where
             .map_err(SearchError::from)
     }
 
-    fn has_node(&self, node: usize) -> Result<bool, SearchError> {
+    fn has_node(&self, node: NodeId) -> Result<bool, SearchError> {
         Ok(crate::core::GraphView::contains_node(self, node))
     }
 
@@ -294,18 +295,18 @@ where
 
     fn has_cycle_directed(
         &self,
-        node: usize,
-        visited: &mut HashSet<usize>,
-        _recursion_stack: &mut HashSet<usize>,
+        node: NodeId,
+        visited: &mut HashSet<NodeId>,
+        _recursion_stack: &mut HashSet<NodeId>,
     ) -> Result<bool, SearchError> {
         crate::core::Traversal::has_cycle_from(self, node, visited).map_err(SearchError::from)
     }
 
     fn has_cycle_undirected(
         &self,
-        node: usize,
-        _parent: Option<usize>,
-        visited: &mut HashSet<usize>,
+        node: NodeId,
+        _parent: Option<NodeId>,
+        visited: &mut HashSet<NodeId>,
     ) -> Result<bool, SearchError> {
         crate::core::Traversal::has_cycle_from(self, node, visited).map_err(SearchError::from)
     }
@@ -315,6 +316,7 @@ where
 #[allow(deprecated)]
 mod tests {
     use super::*;
+    use crate::core::view::NodeId;
 
     #[test]
     fn test_has_path() {
@@ -326,8 +328,8 @@ mod tests {
         assert!(graph.has_path(n0, n1).unwrap());
         assert!(graph.has_path(n1, n0).unwrap());
         assert!(matches!(
-            graph.has_path(999, n0),
-            Err(SearchError::InvalidNode(999))
+            graph.has_path(NodeId::from_index(999), n0),
+            Err(SearchError::InvalidNode(id)) if id == NodeId::from_index(999)
         ));
     }
 
@@ -342,8 +344,8 @@ mod tests {
 
         assert_eq!(graph.bfs_path(n0, n2).unwrap(), Some(vec![n0, n1, n2]));
         assert!(matches!(
-            graph.bfs_path(999, n0),
-            Err(SearchError::InvalidNode(999))
+            graph.bfs_path(NodeId::from_index(999), n0),
+            Err(SearchError::InvalidNode(id)) if id == NodeId::from_index(999)
         ));
     }
 
@@ -359,22 +361,22 @@ mod tests {
         let mut visited = HashSet::new();
         assert!(graph.dfs(n0, n2, &mut visited).unwrap());
         assert!(matches!(
-            graph.dfs(999, n0, &mut visited),
-            Err(SearchError::InvalidNode(999))
+            graph.dfs(NodeId::from_index(999), n0, &mut visited),
+            Err(SearchError::InvalidNode(id)) if id == NodeId::from_index(999)
         ));
     }
 
     #[test]
     fn test_invalid_nodes() {
         let graph = Graph::<u32, (), ()>::new(false);
-        assert!(!graph.has_node(0).unwrap());
+        assert!(!graph.has_node(NodeId::from_index(0)).unwrap());
         assert!(matches!(
-            graph.has_path(0, 1),
-            Err(SearchError::InvalidNode(0))
+            graph.has_path(NodeId::from_index(0), NodeId::from_index(1)),
+            Err(SearchError::InvalidNode(_))
         ));
         assert!(matches!(
-            graph.bfs_path(0, 1),
-            Err(SearchError::InvalidNode(0))
+            graph.bfs_path(NodeId::from_index(0), NodeId::from_index(1)),
+            Err(SearchError::InvalidNode(_))
         ));
     }
 

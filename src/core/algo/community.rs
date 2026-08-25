@@ -22,6 +22,13 @@ pub enum CommunityDetectionError {
     /// A floating-point result was NaN or infinite, which would corrupt the partition.
     #[error("Invalid floating-point result in community detection: {0}")]
     InvalidFloatResult(String),
+    /// The algorithm's own bookkeeping became inconsistent.
+    ///
+    /// This reports a bug in the library rather than a problem with the input. The Leiden
+    /// implementation works on positional indices of its own, distinct from the graph's
+    /// node identifiers, and this is what a mismatch between them surfaces as.
+    #[error("Internal inconsistency in community detection: {0}")]
+    Internal(String),
 }
 
 /// Configuration for the Leiden community detection algorithm.
@@ -236,10 +243,9 @@ impl LeidenState {
             }
             processed.insert(node);
 
-            let current_comm = *self
-                .node_to_community
-                .get(&node)
-                .ok_or(CommunityDetectionError::InvalidNode(node))?;
+            let current_comm = *self.node_to_community.get(&node).ok_or_else(|| {
+                CommunityDetectionError::Internal(format!("index {} has no community", node))
+            })?;
             let mut eligible_communities = self.find_eligible_communities(node, current_comm);
             if self.config.deterministic {
                 eligible_communities.sort_unstable();
@@ -460,7 +466,12 @@ impl LeidenState {
         let old_weight = self
             .community_weights
             .get_mut(&old_community)
-            .ok_or(CommunityDetectionError::InvalidNode(old_community))?;
+            .ok_or_else(|| {
+                CommunityDetectionError::Internal(format!(
+                    "community {} has no recorded weight",
+                    old_community
+                ))
+            })?;
         *old_weight -= node_weight;
         *self.community_weights.entry(new_community).or_insert(0.0) += node_weight;
 
@@ -921,7 +932,8 @@ mod tests {
             .map(|node| {
                 graph
                     .links(node)
-                    .map(|link| (link.target, link.weight))
+                    // The Leiden state works on positions of its own, not node identifiers.
+                    .map(|link| (link.target.index(), link.weight))
                     .collect()
             })
             .collect();

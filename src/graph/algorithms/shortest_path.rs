@@ -132,6 +132,7 @@ where
 #[allow(deprecated)]
 mod tests {
     use super::*;
+    use crate::core::view::NodeId;
 
     /// Test to check basic functionality of Dijkstra's algorithm.
     #[test]
@@ -166,8 +167,8 @@ mod tests {
     fn test_invalid_start_node() {
         let graph = Graph::<u32, (), ()>::new(false);
         assert!(matches!(
-            graph.dijkstra(999),
-            Err(ShortestPathError::InvalidStartNode(999))
+            graph.dijkstra(NodeId::from_index(999)),
+            Err(ShortestPathError::InvalidStartNode(id)) if id == NodeId::from_index(999)
         ));
     }
 
@@ -216,8 +217,8 @@ mod tests {
 
         assert_eq!(graph.shortest_path_to(n0, n1).unwrap(), None);
         assert!(matches!(
-            graph.shortest_path_to(n0, 999),
-            Err(ShortestPathError::InvalidTargetNode(999))
+            graph.shortest_path_to(n0, NodeId::from_index(999)),
+            Err(ShortestPathError::InvalidTargetNode(id)) if id == NodeId::from_index(999)
         ));
     }
 

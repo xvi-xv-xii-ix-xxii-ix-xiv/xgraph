@@ -271,12 +271,14 @@ mod tests {
 
         assert_eq!(graph.shortest_path_to(a, b).unwrap(), None);
         assert_eq!(
-            graph.shortest_path_to(a, 999),
-            Err(ShortestPathError::InvalidTargetNode(999))
+            graph.shortest_path_to(a, NodeId::from_index(999)),
+            Err(ShortestPathError::InvalidTargetNode(NodeId::from_index(
+                999
+            )))
         );
         assert_eq!(
-            graph.dijkstra(999),
-            Err(ShortestPathError::InvalidStartNode(999))
+            graph.dijkstra(NodeId::from_index(999)),
+            Err(ShortestPathError::InvalidStartNode(NodeId::from_index(999)))
         );
     }
 

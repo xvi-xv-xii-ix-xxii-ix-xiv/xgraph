@@ -20,6 +20,7 @@
 //! graph.add_edge(london, paris, 343, "Eurostar").unwrap();
 //! ```
 
+use crate::core::view::Generations;
 use crate::graph::edge::Edge;
 use crate::graph::node::Node;
 use slab::Slab;
@@ -27,15 +28,7 @@ use std::collections::HashMap;
 use std::fmt::Debug;
 use std::hash::Hash;
 
-/// Unique identifier for nodes in the graph.
-pub type NodeId = usize;
-
-/// Unique identifier for a single edge in the graph.
-///
-/// Because the graph admits parallel edges between the same pair of nodes, the node pair
-/// alone does not identify an edge. Operations that must act on exactly one edge take an
-/// `EdgeId`, which [`Graph::add_edge`] returns and [`Graph::edges_between`] enumerates.
-pub type EdgeId = usize;
+pub use crate::core::view::{EdgeId, NodeId};
 
 /// Error type for graph operations.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -99,6 +92,99 @@ where
     /// edge lookups, attribute access, and removal run in time proportional to the number of
     /// parallel edges between the two nodes rather than scanning every edge in the graph.
     edge_index: HashMap<(NodeId, NodeId), Vec<EdgeId>>,
+    /// Reuse counters for node slots, so an identifier held across a removal stops
+    /// resolving instead of silently addressing whatever node took the slot.
+    node_generations: Generations,
+    /// Reuse counters for edge slots.
+    edge_generations: Generations,
+}
+
+/// Identifier-level access, available under the struct's own bounds so that the
+/// [`GraphView`](crate::core::GraphView) adapter — which is implemented more loosely than
+/// the mutating API — can rely on it.
+impl<W, N, E> Graph<W, N, E>
+where
+    W: Copy + PartialEq,
+    N: Clone + Eq + Hash + Debug,
+    E: Clone + Debug,
+{
+    /// Returns a node, provided the identifier still names its current occupant.
+    pub fn node(&self, node: NodeId) -> Option<&Node<W, N>> {
+        self.node_generations
+            .is_current(node.index(), node.generation())
+            .then(|| self.nodes.get(node.index()))
+            .flatten()
+    }
+
+    /// Returns a node mutably, provided the identifier is still current.
+    pub fn node_mut(&mut self, node: NodeId) -> Option<&mut Node<W, N>> {
+        if self
+            .node_generations
+            .is_current(node.index(), node.generation())
+        {
+            self.nodes.get_mut(node.index())
+        } else {
+            None
+        }
+    }
+
+    /// Whether a node with this identifier exists.
+    ///
+    /// Mirrors [`GraphView::contains_node`](crate::core::GraphView::contains_node); named
+    /// to match it so that neither shadows the other confusingly.
+    pub fn contains_node(&self, node: NodeId) -> bool {
+        self.node(node).is_some()
+    }
+
+    /// Returns an edge mutably, provided the identifier is still current.
+    pub fn edge_mut(&mut self, edge: EdgeId) -> Option<&mut Edge<W, E>> {
+        if self
+            .edge_generations
+            .is_current(edge.index(), edge.generation())
+        {
+            self.edges.get_mut(edge.index())
+        } else {
+            None
+        }
+    }
+
+    /// Returns a reference to a single edge by its ID.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use xgraph::graph::Graph;
+    /// let mut graph = Graph::<u32, &str, &str>::new(false);
+    /// let a = graph.add_node("A");
+    /// let b = graph.add_node("B");
+    /// let id = graph.add_edge(a, b, 7, "rail").unwrap();
+    /// assert_eq!(graph.edge(id).unwrap().weight, 7);
+    /// ```
+    pub fn edge(&self, edge_id: EdgeId) -> Option<&Edge<W, E>> {
+        self.edge_generations
+            .is_current(edge_id.index(), edge_id.generation())
+            .then(|| self.edges.get(edge_id.index()))
+            .flatten()
+    }
+
+    /// The reuse counters for node slots, for adapters that pair a slot with its
+    /// generation to form an identifier.
+    pub(crate) fn node_generations(&self) -> &Generations {
+        &self.node_generations
+    }
+
+    /// Every node identifier in the graph, in ascending slot order.
+    pub fn node_ids(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.nodes
+            .iter()
+            .map(|(index, _)| NodeId::new(index as u32, self.node_generations.generation(index)))
+    }
+
+    /// Every edge identifier in the graph, in ascending slot order.
+    pub fn edge_ids(&self) -> impl Iterator<Item = EdgeId> + '_ {
+        self.edges
+            .iter()
+            .map(|(index, _)| EdgeId::new(index as u32, self.edge_generations.generation(index)))
+    }
 }
 
 impl<W, N, E> Graph<W, N, E>
@@ -126,6 +212,8 @@ where
             edges: Slab::new(),
             directed,
             edge_index: HashMap::new(),
+            node_generations: Generations::new(),
+            edge_generations: Generations::new(),
         }
     }
 
@@ -144,11 +232,12 @@ where
     /// let node_id = graph.add_node("Node Data");
     /// ```
     pub fn add_node(&mut self, data: N) -> NodeId {
-        self.nodes.insert(Node {
+        let index = self.nodes.insert(Node {
             data,
             neighbors: Vec::new(),
             attributes: HashMap::new(),
-        })
+        });
+        NodeId::new(index as u32, self.node_generations.issue(index))
     }
 
     /// Removes a node and all its connected edges from the graph.
@@ -168,18 +257,25 @@ where
     /// assert!(graph.remove_node(node).unwrap());
     /// ```
     pub fn remove_node(&mut self, node: NodeId) -> Result<bool, GraphError> {
-        if !self.nodes.contains(node) {
+        if !self.contains_node(node) {
             return Ok(false);
         }
-        let edges_to_remove: Vec<(usize, NodeId, NodeId)> = self
+        let edges_to_remove: Vec<(EdgeId, NodeId, NodeId)> = self
             .edges
             .iter()
             .filter(|(_, e)| e.from == node || e.to == node)
-            .map(|(id, e)| (id, e.from, e.to))
+            .map(|(index, e)| {
+                (
+                    EdgeId::new(index as u32, self.edge_generations.generation(index)),
+                    e.from,
+                    e.to,
+                )
+            })
             .collect();
 
         for (edge_id, from, to) in edges_to_remove {
-            self.edges.remove(edge_id);
+            self.edges.remove(edge_id.index());
+            self.edge_generations.retire(edge_id.index());
             if let Some(ids) = self.edge_index.get_mut(&(from, to)) {
                 ids.retain(|&id| id != edge_id);
                 if ids.is_empty() {
@@ -194,7 +290,8 @@ where
             other.neighbors.retain(|&(neighbor, _, _)| neighbor != node);
         }
 
-        self.nodes.remove(node);
+        self.nodes.remove(node.index());
+        self.node_generations.retire(node.index());
         Ok(true)
     }
 
@@ -232,10 +329,10 @@ where
     ) -> Result<EdgeId, GraphError> {
         let (from, to) = self.normalize_edge(from, to);
 
-        if !self.nodes.contains(from) {
+        if !self.contains_node(from) {
             return Err(GraphError::InvalidNodeId(from));
         }
-        if !self.nodes.contains(to) {
+        if !self.contains_node(to) {
             return Err(GraphError::InvalidNodeId(to));
         }
 
@@ -247,14 +344,19 @@ where
             attributes: HashMap::new(),
         };
 
-        let edge_id = self.edges.insert(edge);
+        let index = self.edges.insert(edge);
+        let edge_id = EdgeId::new(index as u32, self.edge_generations.issue(index));
         self.edge_index.entry((from, to)).or_default().push(edge_id);
 
-        self.nodes[from].neighbors.push((to, edge_id, weight));
+        self.nodes[from.index()]
+            .neighbors
+            .push((to, edge_id, weight));
         if !self.directed {
             // An undirected self-loop is recorded twice, so it contributes 2 to the degree,
             // matching the usual graph-theoretic convention.
-            self.nodes[to].neighbors.push((from, edge_id, weight));
+            self.nodes[to.index()]
+                .neighbors
+                .push((from, edge_id, weight));
         }
 
         Ok(edge_id)
@@ -328,21 +430,6 @@ where
         self.edge_index.get(&(a, b)).cloned().unwrap_or_default()
     }
 
-    /// Returns a reference to a single edge by its ID.
-    ///
-    /// # Examples
-    /// ```rust
-    /// use xgraph::graph::Graph;
-    /// let mut graph = Graph::<u32, &str, &str>::new(false);
-    /// let a = graph.add_node("A");
-    /// let b = graph.add_node("B");
-    /// let id = graph.add_edge(a, b, 7, "rail").unwrap();
-    /// assert_eq!(graph.edge(id).unwrap().weight, 7);
-    /// ```
-    pub fn edge(&self, edge_id: EdgeId) -> Option<&Edge<W, E>> {
-        self.edges.get(edge_id)
-    }
-
     /// Removes exactly one edge, identified by its ID.
     ///
     /// Unlike [`remove_edges_between`](Graph::remove_edges_between), parallel edges between
@@ -364,10 +451,17 @@ where
     /// assert_eq!(graph.edges_between(a, b), vec![road]);
     /// ```
     pub fn remove_edge_by_id(&mut self, edge_id: EdgeId) -> Result<(), GraphError> {
+        if !self
+            .edge_generations
+            .is_current(edge_id.index(), edge_id.generation())
+        {
+            return Err(GraphError::InvalidEdgeId(edge_id));
+        }
         let edge = self
             .edges
-            .try_remove(edge_id)
+            .try_remove(edge_id.index())
             .ok_or(GraphError::InvalidEdgeId(edge_id))?;
+        self.edge_generations.retire(edge_id.index());
 
         let key = (edge.from, edge.to);
         if let Some(ids) = self.edge_index.get_mut(&key) {
@@ -380,7 +474,7 @@ where
         // Drop only the adjacency entries created by this edge; entries belonging to
         // parallel edges carry a different edge ID and survive.
         for endpoint in [edge.from, edge.to] {
-            if let Some(node) = self.nodes.get_mut(endpoint) {
+            if let Some(node) = self.nodes.get_mut(endpoint.index()) {
                 node.neighbors.retain(|&(_, eid, _)| eid != edge_id);
             }
         }
@@ -417,11 +511,12 @@ where
 
         let removed = edge_ids.len();
         for &edge_id in &edge_ids {
-            self.edges.remove(edge_id);
+            self.edges.remove(edge_id.index());
+            self.edge_generations.retire(edge_id.index());
         }
 
         for endpoint in [a, b] {
-            if let Some(node) = self.nodes.get_mut(endpoint) {
+            if let Some(node) = self.nodes.get_mut(endpoint.index()) {
                 node.neighbors
                     .retain(|&(_, eid, _)| !edge_ids.contains(&eid));
             }
@@ -492,17 +587,20 @@ where
         let mut graph = Graph::new(directed);
         let n = matrix.len();
 
-        for _ in 0..n {
-            graph.add_node(default_node.clone());
-        }
+        // The matrix is positional, so the identifiers are collected in the order the rows
+        // describe rather than assumed to equal the row numbers.
+        let ids: Vec<NodeId> = (0..n)
+            .map(|_| graph.add_node(default_node.clone()))
+            .collect();
 
         let edges: Vec<_> = (0..n)
             .flat_map(|i| {
                 let range = if directed { 0..n } else { i..n };
                 let edge_data = default_edge.clone();
+                let ids = &ids;
                 range.filter_map(move |j| {
                     if matrix[i][j] != W::default() {
-                        Some((i, j, matrix[i][j], edge_data.clone()))
+                        Some((ids[i], ids[j], matrix[i][j], edge_data.clone()))
                     } else {
                         None
                     }
@@ -533,7 +631,8 @@ where
     /// let b = graph.add_node("B");
     /// graph.add_edge(a, b, 1, "").unwrap();
     /// let matrix = graph.to_adjacency_matrix();
-    /// assert_eq!(matrix[a][b], 1);
+    /// // Rows are positions, not identifiers, so the index comes from the identifier.
+    /// assert_eq!(matrix[a.index()][b.index()], 1);
     /// ```
     pub fn to_adjacency_matrix(&self) -> Vec<Vec<W>>
     where
@@ -569,7 +668,7 @@ where
     {
         // `Slab::iter` yields entries in ascending key order, so the row ordering is stable
         // and reproducible across calls.
-        let order: Vec<NodeId> = self.nodes.iter().map(|(id, _)| id).collect();
+        let order: Vec<NodeId> = self.node_ids().collect();
         let position: HashMap<NodeId, usize> = order
             .iter()
             .enumerate()
@@ -617,7 +716,7 @@ where
         key: String,
         value: String,
     ) -> Result<bool, GraphError> {
-        if let Some(node) = self.nodes.get_mut(node) {
+        if let Some(node) = self.node_mut(node) {
             node.attributes.insert(key, value);
             Ok(true)
         } else {
@@ -663,7 +762,7 @@ where
             _ => return Err(GraphError::EdgeNotFound { from, to }),
         };
         for id in edge_ids {
-            if let Some(edge) = self.edges.get_mut(id) {
+            if let Some(edge) = self.edge_mut(id) {
                 edge.attributes.insert(key.clone(), value.clone());
             }
         }
@@ -695,8 +794,7 @@ where
         value: String,
     ) -> Result<bool, GraphError> {
         let edge = self
-            .edges
-            .get_mut(edge_id)
+            .edge_mut(edge_id)
             .ok_or(GraphError::InvalidEdgeId(edge_id))?;
         edge.attributes.insert(key, value);
         Ok(true)
@@ -708,7 +806,7 @@ where
     /// - `Some(&String)` if the edge and the attribute both exist.
     /// - `None` otherwise.
     pub fn get_edge_attribute_by_id(&self, edge_id: EdgeId, key: &str) -> Option<&String> {
-        self.edges.get(edge_id).and_then(|e| e.attributes.get(key))
+        self.edge(edge_id).and_then(|e| e.attributes.get(key))
     }
 
     /// Gets all attributes of one specific edge.
@@ -720,7 +818,7 @@ where
         &self,
         edge_id: EdgeId,
     ) -> Option<&HashMap<String, String>> {
-        self.edges.get(edge_id).map(|e| &e.attributes)
+        self.edge(edge_id).map(|e| &e.attributes)
     }
 
     /// Gets a node attribute value.
@@ -742,7 +840,7 @@ where
     /// assert_eq!(graph.get_node_attribute(node, "color"), Some(&"blue".into()));
     /// ```
     pub fn get_node_attribute(&self, node: NodeId, key: &str) -> Option<&String> {
-        self.nodes.get(node).and_then(|n| n.attributes.get(key))
+        self.node(node).and_then(|n| n.attributes.get(key))
     }
 
     /// Gets an edge attribute value from the first edge connecting two nodes.
@@ -775,7 +873,7 @@ where
         self.edge_index
             .get(&(a, b))
             .and_then(|ids| ids.first())
-            .and_then(|&id| self.edges.get(id))
+            .and_then(|&id| self.edge(id))
             .and_then(|edge| edge.attributes.get(key))
     }
 
@@ -813,7 +911,7 @@ where
         self.edge_index
             .get(&(a, b))
             .and_then(|ids| ids.first())
-            .and_then(|&id| self.edges.get(id))
+            .and_then(|&id| self.edge(id))
             .map(|edge| &edge.attributes)
     }
 
@@ -852,7 +950,12 @@ where
     /// assert_eq!(ids, vec![id]);
     /// ```
     pub fn all_edges(&self) -> impl Iterator<Item = (EdgeId, &Edge<W, E>)> + '_ {
-        self.edges.iter()
+        self.edges.iter().map(|(index, edge)| {
+            (
+                EdgeId::new(index as u32, self.edge_generations.generation(index)),
+                edge,
+            )
+        })
     }
 
     /// Gets all neighbors of a node.
@@ -874,8 +977,7 @@ where
     /// assert_eq!(neighbors.len(), 1);
     /// ```
     pub fn get_neighbors(&self, node: NodeId) -> Vec<(NodeId, W)> {
-        self.nodes
-            .get(node)
+        self.node(node)
             .map(|n| n.neighbors.iter().map(|&(id, _, w)| (id, w)).collect())
             .unwrap_or_default()
     }
@@ -899,8 +1001,7 @@ where
         &self,
         node: NodeId,
     ) -> impl Iterator<Item = (NodeId, EdgeId, W)> + '_ {
-        self.nodes
-            .get(node)
+        self.node(node)
             .into_iter()
             .flat_map(|n| n.neighbors.iter().copied())
     }
@@ -926,20 +1027,20 @@ where
         let edges_valid = self
             .edges
             .iter()
-            .all(|(_, e)| self.nodes.contains(e.from) && self.nodes.contains(e.to));
+            .all(|(_, e)| self.contains_node(e.from) && self.contains_node(e.to));
 
         let neighbors_valid = self.nodes.iter().all(|(_, n)| {
             n.neighbors
                 .iter()
-                .all(|&(id, eid, _)| self.nodes.contains(id) && self.edges.contains(eid))
+                .all(|&(id, eid, _)| self.contains_node(id) && self.edge(eid).is_some())
         });
 
         // Every indexed edge ID must still resolve, and every edge must be indexed under
         // its own normalized endpoint pair.
         let index_valid = self.edge_index.iter().all(|(&(a, b), ids)| {
             ids.iter()
-                .all(|&id| self.edges.get(id).is_some_and(|e| (e.from, e.to) == (a, b)))
-        }) && self.edges.iter().all(|(id, e)| {
+                .all(|&id| self.edge(id).is_some_and(|e| (e.from, e.to) == (a, b)))
+        }) && self.all_edges().all(|(id, e)| {
             self.edge_index
                 .get(&(e.from, e.to))
                 .is_some_and(|ids| ids.contains(&id))
@@ -964,7 +1065,12 @@ where
     /// }
     /// ```
     pub fn all_nodes(&self) -> impl Iterator<Item = (NodeId, &N)> + '_ {
-        self.nodes.iter().map(|(id, node)| (id, &node.data))
+        self.nodes.iter().map(|(index, node)| {
+            (
+                NodeId::new(index as u32, self.node_generations.generation(index)),
+                &node.data,
+            )
+        })
     }
 
     /// Normalizes edge direction for undirected graphs.
@@ -1211,5 +1317,75 @@ mod tests {
         let source = vec![vec![0, 2, 0], vec![2, 0, 3], vec![0, 3, 0]];
         let graph = Graph::from_adjacency_matrix(&source, false, "n", ()).unwrap();
         assert_eq!(graph.to_adjacency_matrix(), source);
+    }
+
+    /// Slab slots are reused, so an identifier held across a removal used to start naming
+    /// whatever node took the slot. The generation makes it fail to resolve instead.
+    #[test]
+    fn test_a_stale_node_identifier_stops_resolving() {
+        let mut graph = Graph::<u32, &str, ()>::new(false);
+        let doomed = graph.add_node("first");
+        graph.remove_node(doomed).unwrap();
+        let replacement = graph.add_node("second");
+
+        // The replacement occupies the same slot but is a different node.
+        assert_eq!(doomed.index(), replacement.index());
+        assert_ne!(doomed, replacement);
+
+        assert!(!graph.contains_node(doomed));
+        assert_eq!(graph.node(doomed), None);
+        assert_eq!(graph.node(replacement).unwrap().data, "second");
+        assert_eq!(graph.get_node_attribute(doomed, "anything"), None);
+        assert!(matches!(
+            graph.set_node_attribute(doomed, "k".into(), "v".into()),
+            Err(GraphError::InvalidNodeId(_))
+        ));
+        assert!(matches!(
+            graph.add_edge(doomed, replacement, 1, ()),
+            Err(GraphError::InvalidNodeId(_))
+        ));
+    }
+
+    #[test]
+    fn test_a_stale_edge_identifier_stops_resolving() {
+        let mut graph = Graph::<u32, &str, &str>::new(false);
+        let a = graph.add_node("A");
+        let b = graph.add_node("B");
+        let doomed = graph.add_edge(a, b, 1, "rail").unwrap();
+        graph.remove_edge_by_id(doomed).unwrap();
+        let replacement = graph.add_edge(a, b, 2, "road").unwrap();
+
+        assert_eq!(doomed.index(), replacement.index());
+        assert_ne!(doomed, replacement);
+
+        assert_eq!(graph.edge(doomed), None);
+        assert_eq!(graph.edge(replacement).unwrap().data, "road");
+        assert!(matches!(
+            graph.remove_edge_by_id(doomed),
+            Err(GraphError::InvalidEdgeId(_))
+        ));
+        assert!(graph.validate_graph());
+    }
+
+    /// A node identifier and an edge identifier are different types, so one cannot be
+    /// passed where the other is expected. This crate's own graph conversion code had that
+    /// bug before the identifiers were distinguished.
+    #[test]
+    fn test_identifiers_carry_their_own_meaning() {
+        let mut graph = Graph::<u32, &str, &str>::new(false);
+        let a = graph.add_node("A");
+        let b = graph.add_node("B");
+        let edge = graph.add_edge(a, b, 1, "rail").unwrap();
+
+        // Both name slot 0, and they are still not interchangeable.
+        assert_eq!(a.index(), 0);
+        assert_eq!(edge.index(), 0);
+        graph
+            .set_edge_attribute_by_id(edge, "mode".into(), "train".into())
+            .unwrap();
+        assert_eq!(
+            graph.get_edge_attribute_by_id(edge, "mode"),
+            Some(&"train".into())
+        );
     }
 }

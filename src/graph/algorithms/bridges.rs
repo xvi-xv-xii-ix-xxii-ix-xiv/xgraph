@@ -50,6 +50,7 @@
 //! ```
 
 use crate::core::algo::traversal::TraversalError;
+use crate::core::view::NodeId;
 use crate::graph::graph::Graph;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
@@ -60,7 +61,7 @@ use std::hash::Hash;
 pub enum BridgeError {
     /// Indicates an invalid node was encountered during bridge detection.
     #[error("Invalid node reference: node ID {0} not found")]
-    InvalidNode(usize),
+    InvalidNode(NodeId),
 }
 
 impl From<TraversalError> for BridgeError {
@@ -85,12 +86,12 @@ impl From<TraversalError> for BridgeError {
 /// - `time`: Current time step in the DFS process
 #[derive(Debug)]
 pub struct BridgeContext {
-    visited: HashSet<usize>,
-    disc: HashMap<usize, u32>,
-    low: HashMap<usize, u32>,
+    visited: HashSet<NodeId>,
+    disc: HashMap<NodeId, u32>,
+    low: HashMap<NodeId, u32>,
     #[allow(dead_code)]
-    parent: HashMap<usize, usize>,
-    bridges: Vec<(usize, usize)>,
+    parent: HashMap<NodeId, NodeId>,
+    bridges: Vec<(NodeId, NodeId)>,
     time: u32,
 }
 
@@ -134,9 +135,9 @@ pub trait Bridges {
     ///
     /// # Returns
     /// A `Result` containing either:
-    /// - `Ok(Vec<(usize, usize)>)`: A sorted vector of tuples representing bridge edges
+    /// - `Ok(Vec<(NodeId, NodeId)>)`: A sorted vector of tuples representing bridge edges
     /// - `Err(BridgeError)`: An error if the computation fails
-    fn find_bridges(&self) -> Result<Vec<(usize, usize)>, BridgeError>;
+    fn find_bridges(&self) -> Result<Vec<(NodeId, NodeId)>, BridgeError>;
 
     /// Sorts bridge edges for consistent output.
     ///
@@ -144,7 +145,7 @@ pub trait Bridges {
     ///
     /// # Arguments
     /// - `bridges`: Mutable reference to the vector of bridge edges to be sorted
-    fn sort_bridges(bridges: &mut Vec<(usize, usize)>);
+    fn sort_bridges(bridges: &mut Vec<(NodeId, NodeId)>);
 
     /// Performs depth-first search to detect bridges.
     ///
@@ -154,7 +155,7 @@ pub trait Bridges {
     ///
     /// # Returns
     /// A `Result` indicating success or failure of the DFS operation
-    fn bridge_dfs(&self, node: usize, context: &mut BridgeContext) -> Result<(), BridgeError>;
+    fn bridge_dfs(&self, node: NodeId, context: &mut BridgeContext) -> Result<(), BridgeError>;
 }
 
 #[allow(deprecated)]
@@ -164,11 +165,11 @@ where
     N: Clone + Eq + Hash + Debug,
     E: Clone + Default + Debug,
 {
-    fn find_bridges(&self) -> Result<Vec<(usize, usize)>, BridgeError> {
+    fn find_bridges(&self) -> Result<Vec<(NodeId, NodeId)>, BridgeError> {
         crate::core::Bridges::bridges(self).map_err(BridgeError::from)
     }
 
-    fn sort_bridges(bridges: &mut Vec<(usize, usize)>) {
+    fn sort_bridges(bridges: &mut Vec<(NodeId, NodeId)>) {
         bridges.iter_mut().for_each(|(u, v)| {
             if u > v {
                 std::mem::swap(u, v);
@@ -177,12 +178,12 @@ where
         bridges.sort_unstable();
     }
 
-    fn bridge_dfs(&self, node: usize, context: &mut BridgeContext) -> Result<(), BridgeError> {
+    fn bridge_dfs(&self, node: NodeId, context: &mut BridgeContext) -> Result<(), BridgeError> {
         let mut state = crate::core::TarjanState::default();
         crate::core::Bridges::tarjan_from(self, node, &mut state).map_err(BridgeError::from)?;
 
         context.visited.extend(state.discovery.keys().copied());
-        // `BridgeContext` counts in `u32`; the shared state counts in `usize`.
+        // `BridgeContext` counts in `u32`; the shared state counts in `NodeId`.
         context
             .disc
             .extend(state.discovery.iter().map(|(&k, &v)| (k, v as u32)));
@@ -203,6 +204,7 @@ where
 #[allow(deprecated)]
 mod tests {
     use super::*;
+    use crate::core::view::NodeId;
     use crate::graph::graph::Graph;
 
     #[test]
@@ -253,7 +255,13 @@ mod tests {
             Graph::from_adjacency_matrix(&matrix, false, "node".to_string(), "edge".to_string())
                 .unwrap();
         let bridges = graph.find_bridges().unwrap();
-        assert_eq!(bridges, vec![(2, 3), (8, 9)]);
+        assert_eq!(
+            bridges,
+            vec![
+                (NodeId::from_index(2), NodeId::from_index(3)),
+                (NodeId::from_index(8), NodeId::from_index(9))
+            ]
+        );
     }
 
     #[test]

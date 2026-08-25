@@ -18,6 +18,8 @@
 //! ```
 
 #[cfg(feature = "hgraph")]
+use crate::core::view::NodeId;
+#[cfg(feature = "hgraph")]
 use crate::hgraph::h_graph::HeterogeneousGraph;
 #[cfg(feature = "hgraph")]
 use std::collections::HashSet;
@@ -37,7 +39,7 @@ use std::hash::Hash;
 pub enum SearchError {
     /// Indicates a node referenced in the graph does not exist.
     #[error("Invalid node reference: node ID {0} not found")]
-    InvalidNodeReference(usize),
+    InvalidNodeReference(NodeId),
 }
 
 #[cfg(feature = "hgraph")]
@@ -80,7 +82,7 @@ where
     ///
     /// # Returns
     /// `true` if a path exists from `start` to `target`, `false` otherwise.
-    fn has_path(&self, start: usize, target: usize) -> bool;
+    fn has_path(&self, start: NodeId, target: NodeId) -> bool;
 
     /// Checks if a path exists between two nodes using DFS, considering only specific edge types.
     ///
@@ -92,7 +94,7 @@ where
     /// # Returns
     /// `true` if a path exists from `start` to `target` using only the specified edge types,
     /// `false` otherwise.
-    fn has_path_by_types(&self, start: usize, target: usize, edge_types: &[&str]) -> bool;
+    fn has_path_by_types(&self, start: NodeId, target: NodeId, edge_types: &[&str]) -> bool;
 
     /// Finds the shortest path between nodes using BFS.
     ///
@@ -104,9 +106,9 @@ where
     /// * `target` - The target node ID.
     ///
     /// # Returns
-    /// A `Result` containing `Some(Vec<usize>)` with the path if found, `None` if no path exists,
+    /// A `Result` containing `Some(Vec<NodeId>)` with the path if found, `None` if no path exists,
     /// or an error if nodes are invalid.
-    fn bfs_path(&self, start: usize, target: usize) -> Result<Option<Vec<usize>>>;
+    fn bfs_path(&self, start: NodeId, target: NodeId) -> Result<Option<Vec<NodeId>>>;
 
     /// Finds the shortest path between nodes using BFS, considering only specific edge types.
     ///
@@ -119,14 +121,14 @@ where
     /// * `edge_types` - A slice of edge type strings to filter the search.
     ///
     /// # Returns
-    /// A `Result` containing `Some(Vec<usize>)` with the path if found, `None` if no path exists,
+    /// A `Result` containing `Some(Vec<NodeId>)` with the path if found, `None` if no path exists,
     /// or an error if nodes are invalid.
     fn bfs_path_by_types(
         &self,
-        start: usize,
-        target: usize,
+        start: NodeId,
+        target: NodeId,
         edge_types: &[&str],
-    ) -> Result<Option<Vec<usize>>>;
+    ) -> Result<Option<Vec<NodeId>>>;
 
     /// Recursive DFS implementation for path checking.
     ///
@@ -139,7 +141,7 @@ where
     ///
     /// # Returns
     /// `true` if a path to `target` is found, `false` otherwise.
-    fn dfs(&self, current: usize, target: usize, visited: &mut HashSet<usize>) -> bool;
+    fn dfs(&self, current: NodeId, target: NodeId, visited: &mut HashSet<NodeId>) -> bool;
 
     /// Recursive DFS implementation for path checking with edge type filtering.
     ///
@@ -155,9 +157,9 @@ where
     /// `true` if a path to `target` is found using specified edge types, `false` otherwise.
     fn dfs_by_types(
         &self,
-        current: usize,
-        target: usize,
-        visited: &mut HashSet<usize>,
+        current: NodeId,
+        target: NodeId,
+        visited: &mut HashSet<NodeId>,
         edge_types: &[&str],
     ) -> bool;
 
@@ -168,7 +170,7 @@ where
     ///
     /// # Returns
     /// `true` if the node exists, `false` otherwise.
-    fn has_node(&self, node: usize) -> bool;
+    fn has_node(&self, node: NodeId) -> bool;
 
     /// Detects cycles in the graph.
     ///
@@ -203,9 +205,9 @@ where
     /// `true` if a cycle is detected, `false` otherwise.
     fn has_cycle_directed(
         &self,
-        node: usize,
-        visited: &mut HashSet<usize>,
-        recursion_stack: &mut HashSet<usize>,
+        node: NodeId,
+        visited: &mut HashSet<NodeId>,
+        recursion_stack: &mut HashSet<NodeId>,
     ) -> bool;
 
     /// Helper for directed cycle detection with edge type filtering.
@@ -222,9 +224,9 @@ where
     /// `true` if a cycle is detected using specified edge types, `false` otherwise.
     fn has_cycle_directed_by_types(
         &self,
-        node: usize,
-        visited: &mut HashSet<usize>,
-        recursion_stack: &mut HashSet<usize>,
+        node: NodeId,
+        visited: &mut HashSet<NodeId>,
+        recursion_stack: &mut HashSet<NodeId>,
         edge_types: &[&str],
     ) -> bool;
 
@@ -241,9 +243,9 @@ where
     /// `true` if a cycle is detected, `false` otherwise.
     fn has_cycle_undirected(
         &self,
-        node: usize,
-        parent: Option<usize>,
-        visited: &mut HashSet<usize>,
+        node: NodeId,
+        parent: Option<NodeId>,
+        visited: &mut HashSet<NodeId>,
     ) -> bool;
 
     /// Helper for undirected cycle detection with edge type filtering.
@@ -260,9 +262,9 @@ where
     /// `true` if a cycle is detected using specified edge types, `false` otherwise.
     fn has_cycle_undirected_by_types(
         &self,
-        node: usize,
-        parent: Option<usize>,
-        visited: &mut HashSet<usize>,
+        node: NodeId,
+        parent: Option<NodeId>,
+        visited: &mut HashSet<NodeId>,
         edge_types: &[&str],
     ) -> bool;
 }
@@ -276,38 +278,38 @@ where
     N: Clone + Eq + Hash + Debug + crate::hgraph::h_node::NodeType,
     E: Clone + Default + Debug + crate::hgraph::h_edge::EdgeType,
 {
-    fn has_path(&self, start: usize, target: usize) -> bool {
+    fn has_path(&self, start: NodeId, target: NodeId) -> bool {
         crate::core::Traversal::has_path(self, start, target).unwrap_or(false)
     }
 
-    fn has_path_by_types(&self, start: usize, target: usize, edge_types: &[&str]) -> bool {
+    fn has_path_by_types(&self, start: NodeId, target: NodeId, edge_types: &[&str]) -> bool {
         crate::core::Traversal::has_path(&self.of_edge_kinds(edge_types), start, target)
             .unwrap_or(false)
     }
 
-    fn bfs_path(&self, start: usize, target: usize) -> Result<Option<Vec<usize>>> {
+    fn bfs_path(&self, start: NodeId, target: NodeId) -> Result<Option<Vec<NodeId>>> {
         crate::core::Traversal::bfs_path(self, start, target).map_err(SearchError::from)
     }
 
     fn bfs_path_by_types(
         &self,
-        start: usize,
-        target: usize,
+        start: NodeId,
+        target: NodeId,
         edge_types: &[&str],
-    ) -> Result<Option<Vec<usize>>> {
+    ) -> Result<Option<Vec<NodeId>>> {
         crate::core::Traversal::bfs_path(&self.of_edge_kinds(edge_types), start, target)
             .map_err(SearchError::from)
     }
 
-    fn dfs(&self, current: usize, target: usize, visited: &mut HashSet<usize>) -> bool {
+    fn dfs(&self, current: NodeId, target: NodeId, visited: &mut HashSet<NodeId>) -> bool {
         crate::core::Traversal::explore_into(self, current, Some(target), visited).unwrap_or(false)
     }
 
     fn dfs_by_types(
         &self,
-        current: usize,
-        target: usize,
-        visited: &mut HashSet<usize>,
+        current: NodeId,
+        target: NodeId,
+        visited: &mut HashSet<NodeId>,
         edge_types: &[&str],
     ) -> bool {
         crate::core::Traversal::explore_into(
@@ -319,7 +321,7 @@ where
         .unwrap_or(false)
     }
 
-    fn has_node(&self, node: usize) -> bool {
+    fn has_node(&self, node: NodeId) -> bool {
         crate::core::GraphView::contains_node(self, node)
     }
 
@@ -333,18 +335,18 @@ where
 
     fn has_cycle_directed(
         &self,
-        node: usize,
-        visited: &mut HashSet<usize>,
-        _recursion_stack: &mut HashSet<usize>,
+        node: NodeId,
+        visited: &mut HashSet<NodeId>,
+        _recursion_stack: &mut HashSet<NodeId>,
     ) -> bool {
         crate::core::Traversal::has_cycle_from(self, node, visited).unwrap_or(false)
     }
 
     fn has_cycle_directed_by_types(
         &self,
-        node: usize,
-        visited: &mut HashSet<usize>,
-        _recursion_stack: &mut HashSet<usize>,
+        node: NodeId,
+        visited: &mut HashSet<NodeId>,
+        _recursion_stack: &mut HashSet<NodeId>,
         edge_types: &[&str],
     ) -> bool {
         crate::core::Traversal::has_cycle_from(&self.of_edge_kinds(edge_types), node, visited)
@@ -353,18 +355,18 @@ where
 
     fn has_cycle_undirected(
         &self,
-        node: usize,
-        _parent: Option<usize>,
-        visited: &mut HashSet<usize>,
+        node: NodeId,
+        _parent: Option<NodeId>,
+        visited: &mut HashSet<NodeId>,
     ) -> bool {
         crate::core::Traversal::has_cycle_from(self, node, visited).unwrap_or(false)
     }
 
     fn has_cycle_undirected_by_types(
         &self,
-        node: usize,
-        _parent: Option<usize>,
-        visited: &mut HashSet<usize>,
+        node: NodeId,
+        _parent: Option<NodeId>,
+        visited: &mut HashSet<NodeId>,
         edge_types: &[&str],
     ) -> bool {
         crate::core::Traversal::has_cycle_from(&self.of_edge_kinds(edge_types), node, visited)
@@ -377,6 +379,7 @@ where
 #[allow(deprecated)]
 mod tests {
     use super::*;
+    use crate::core::view::NodeId;
     use crate::hgraph::h_edge::EdgeType;
     use crate::hgraph::h_node::NodeType;
 
@@ -489,16 +492,16 @@ mod tests {
     #[test]
     fn test_invalid_nodes() {
         let graph = HeterogeneousGraph::<f64, TestNode, TestEdge>::new(false);
-        assert!(!graph.has_node(0));
-        assert!(!graph.has_path(0, 1));
-        assert!(!graph.has_path_by_types(0, 1, &["road"]));
+        assert!(!graph.has_node(NodeId::from_index(0)));
+        assert!(!graph.has_path(NodeId::from_index(0), NodeId::from_index(1)));
+        assert!(!graph.has_path_by_types(NodeId::from_index(0), NodeId::from_index(1), &["road"]));
         assert!(matches!(
-            graph.bfs_path(0, 1),
-            Err(SearchError::InvalidNodeReference(0))
+            graph.bfs_path(NodeId::from_index(0), NodeId::from_index(1)),
+            Err(SearchError::InvalidNodeReference(_))
         ));
         assert!(matches!(
-            graph.bfs_path_by_types(0, 1, &["road"]),
-            Err(SearchError::InvalidNodeReference(0))
+            graph.bfs_path_by_types(NodeId::from_index(0), NodeId::from_index(1), &["road"]),
+            Err(SearchError::InvalidNodeReference(_))
         ));
     }
 

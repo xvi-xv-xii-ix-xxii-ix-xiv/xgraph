@@ -10,7 +10,9 @@
 
 use proptest::prelude::*;
 use std::collections::HashSet;
-use xgraph::core::{Bridges, Connectivity, DominatingSet, GraphView, ShortestPath, Traversal};
+use xgraph::core::{
+    Bridges, Connectivity, DominatingSet, EdgeId, GraphView, NodeId, ShortestPath, Traversal,
+};
 use xgraph::graph::Graph;
 
 /// One mutation of a graph under test.
@@ -131,7 +133,7 @@ proptest! {
         let graph = build(directed, &operations);
         let components = graph.connected_components().unwrap();
 
-        let mut seen: Vec<usize> = components.iter().flatten().copied().collect();
+        let mut seen: Vec<NodeId> = components.iter().flatten().copied().collect();
         seen.sort_unstable();
         let mut expected = graph.node_id_vec();
         expected.sort_unstable();
@@ -148,7 +150,7 @@ proptest! {
 
         for component in graph.weakly_connected_components().unwrap() {
             let reachable = graph.reachable_from(component[0]).unwrap();
-            let component: HashSet<usize> = component.into_iter().collect();
+            let component: HashSet<NodeId> = component.into_iter().collect();
             prop_assert_eq!(reachable, component);
         }
     }
@@ -160,7 +162,7 @@ proptest! {
         operations in prop::collection::vec(operation_strategy(), 0..30),
     ) {
         let graph = build(false, &operations);
-        let bridges: HashSet<usize> = graph.bridge_edges().unwrap().into_iter().collect();
+        let bridges: HashSet<EdgeId> = graph.bridge_edges().unwrap().into_iter().collect();
         let before = graph.weakly_connected_components().unwrap().len();
 
         for (id, _) in graph.all_edges() {
@@ -207,7 +209,7 @@ proptest! {
         let graph = build(directed, &operations);
         let Some(start) = graph.node_ids().next() else { return Ok(()); };
 
-        let by_distance: HashSet<usize> = graph.dijkstra(start).unwrap().into_keys().collect();
+        let by_distance: HashSet<NodeId> = graph.dijkstra(start).unwrap().into_keys().collect();
         prop_assert_eq!(by_distance, graph.reachable_from(start).unwrap());
     }
 

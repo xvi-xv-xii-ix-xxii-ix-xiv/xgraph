@@ -1,4 +1,5 @@
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use xgraph::core::NodeId;
 use xgraph::graph::graph::Graph;
 
 fn benchmark_adjacency_matrix(c: &mut Criterion) {
@@ -7,7 +8,7 @@ fn benchmark_adjacency_matrix(c: &mut Criterion) {
     for i in 0..1000 {
         let _ = graph.add_node(i);
         if i > 0 {
-            let _ = graph.add_edge(i - 1, i, 1, ());
+            let _ = graph.add_edge(NodeId::from_index(i - 1), NodeId::from_index(i), 1, ());
         }
     }
 
@@ -22,7 +23,7 @@ fn benchmark_adjacency_matrix(c: &mut Criterion) {
     for i in 0..10_000 {
         graph_large.add_node(i);
         if i > 0 {
-            let _ = graph_large.add_edge(i - 1, i, 1, ());
+            let _ = graph_large.add_edge(NodeId::from_index(i - 1), NodeId::from_index(i), 1, ());
         }
     }
 
