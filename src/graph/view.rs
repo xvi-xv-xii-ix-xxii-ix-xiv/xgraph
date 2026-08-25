@@ -4,6 +4,7 @@
 //! round, so the abstraction stays free of any knowledge of slab storage.
 
 use crate::core::io::dot::{DotAttributes, DotStyle};
+use crate::core::observer::MutableGraph;
 use crate::core::view::{EdgeId, Generations, GraphView, Link, NodeId};
 use crate::graph::edge::Edge;
 use crate::graph::graph::Graph;
@@ -102,6 +103,41 @@ where
 
     fn edge_endpoints(&self, edge: EdgeId) -> Option<(NodeId, NodeId)> {
         self.edge(edge).map(|e: &Edge<W, E>| (e.from, e.to))
+    }
+}
+
+/// Lets the homogeneous graph be wrapped in an [`Observed`](crate::core::Observed).
+impl<W, N, E> MutableGraph for Graph<W, N, E>
+where
+    W: Copy + Default + PartialEq,
+    N: Clone + Eq + Hash + Debug,
+    E: Clone + Default + Debug,
+{
+    type NodeData = N;
+    type EdgeData = E;
+    type EdgeWeight = W;
+    type Error = crate::graph::graph::GraphError;
+
+    fn add_node(&mut self, data: N) -> NodeId {
+        Graph::add_node(self, data)
+    }
+
+    fn add_edge(
+        &mut self,
+        from: NodeId,
+        to: NodeId,
+        weight: W,
+        data: E,
+    ) -> Result<EdgeId, Self::Error> {
+        Graph::add_edge(self, from, to, weight, data)
+    }
+
+    fn remove_node(&mut self, node: NodeId) -> Result<bool, Self::Error> {
+        Graph::remove_node(self, node)
+    }
+
+    fn remove_edge_by_id(&mut self, edge: EdgeId) -> Result<(), Self::Error> {
+        Graph::remove_edge_by_id(self, edge)
     }
 }
 

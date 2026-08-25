@@ -15,6 +15,7 @@ pub mod algo;
 pub mod csr;
 pub mod filter;
 pub mod io;
+pub mod observer;
 #[cfg(feature = "serde")]
 pub mod serde_util;
 pub mod view;
@@ -29,4 +30,7 @@ pub use algo::{CommunityConfig, CommunityDetection, CommunityDetectionError};
 pub use csr::CsrView;
 pub use filter::{EdgeFiltered, NodeFiltered};
 pub use io::{DotAttributes, DotStyle, ToDot};
+pub use observer::{
+    EventLog, GraphEvent, GraphObserver, IncrementalComponents, MutableGraph, Observed,
+};
 pub use view::{EdgeId, Generations, GraphView, Link, NodeId};

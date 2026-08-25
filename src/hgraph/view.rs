@@ -5,6 +5,7 @@
 
 use crate::core::filter::EdgeFiltered;
 use crate::core::io::dot::{DotAttributes, DotStyle};
+use crate::core::observer::MutableGraph;
 use crate::core::view::{EdgeId, Generations, GraphView, Link, NodeId};
 use crate::hgraph::h_edge::EdgeType;
 use crate::hgraph::h_graph::HeterogeneousGraph;
@@ -102,6 +103,41 @@ where
 
     fn edge_endpoints(&self, edge: EdgeId) -> Option<(NodeId, NodeId)> {
         self.edge(edge).map(|e| (e.from, e.to))
+    }
+}
+
+/// Lets the heterogeneous graph be wrapped in an [`Observed`](crate::core::Observed).
+impl<W, N, E> MutableGraph for HeterogeneousGraph<W, N, E>
+where
+    W: Copy + Default + PartialEq + Debug,
+    N: NodeType,
+    E: EdgeType + Default,
+{
+    type NodeData = N;
+    type EdgeData = E;
+    type EdgeWeight = W;
+    type Error = crate::hgraph::h_graph::HGraphError;
+
+    fn add_node(&mut self, data: N) -> NodeId {
+        HeterogeneousGraph::add_node(self, data)
+    }
+
+    fn add_edge(
+        &mut self,
+        from: NodeId,
+        to: NodeId,
+        weight: W,
+        data: E,
+    ) -> Result<EdgeId, Self::Error> {
+        HeterogeneousGraph::add_edge(self, from, to, weight, data)
+    }
+
+    fn remove_node(&mut self, node: NodeId) -> Result<bool, Self::Error> {
+        HeterogeneousGraph::remove_node(self, node)
+    }
+
+    fn remove_edge_by_id(&mut self, edge: EdgeId) -> Result<(), Self::Error> {
+        HeterogeneousGraph::remove_edge(self, edge)
     }
 }
 
