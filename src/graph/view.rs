@@ -3,6 +3,7 @@
 //! The adapter lives with the concrete type and depends on `core`, never the other way
 //! round, so the abstraction stays free of any knowledge of slab storage.
 
+use crate::core::io::dot::{DotAttributes, DotStyle};
 use crate::core::view::{EdgeId, Generations, GraphView, Link, NodeId};
 use crate::graph::edge::Edge;
 use crate::graph::graph::Graph;
@@ -101,6 +102,49 @@ where
 
     fn edge_endpoints(&self, edge: EdgeId) -> Option<(NodeId, NodeId)> {
         self.edge(edge).map(|e: &Edge<W, E>| (e.from, e.to))
+    }
+}
+
+/// Labels nodes and edges with the data they carry.
+///
+/// Weights become edge labels, and node data its `Display` form, so the drawing shows what
+/// the graph actually holds rather than bare identifiers.
+impl<W, N, E> DotStyle for Graph<W, N, E>
+where
+    W: Copy + PartialEq + std::fmt::Display,
+    N: Clone + Eq + Hash + Debug + std::fmt::Display,
+    E: Clone + Debug + std::fmt::Display,
+{
+    fn node_attributes(&self, node: NodeId) -> DotAttributes {
+        let mut attributes = match self.node(node) {
+            Some(stored) => DotAttributes::new().label(stored.data.to_string()),
+            None => DotAttributes::new().label(node.to_string()),
+        };
+        // Node attributes set on the graph are carried through, so anything Graphviz
+        // understands — colour, shape — can be set on the graph and appear in the drawing.
+        if let Some(stored) = self.node(node) {
+            for (key, value) in &stored.attributes {
+                attributes = attributes.set(key.clone(), value.clone());
+            }
+        }
+        attributes
+    }
+
+    fn edge_attributes(&self, edge: EdgeId) -> DotAttributes {
+        let Some(stored) = self.edge(edge) else {
+            return DotAttributes::new();
+        };
+        let data = stored.data.to_string();
+        let label = if data.is_empty() {
+            stored.weight.to_string()
+        } else {
+            format!("{} ({})", data, stored.weight)
+        };
+        let mut attributes = DotAttributes::new().label(label);
+        for (key, value) in &stored.attributes {
+            attributes = attributes.set(key.clone(), value.clone());
+        }
+        attributes
     }
 }
 

@@ -11,6 +11,7 @@
 /// other is expected — a mistake that had gone unnoticed in this crate's own graph
 /// conversion code.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct NodeId {
     // Ordered index-first, so sorting node IDs orders them by storage position.
     index: u32,
@@ -69,6 +70,7 @@ impl std::fmt::Display for NodeId {
 /// correct on a multigraph. Like [`NodeId`], it carries a generation so that an ID held
 /// across a removal fails to resolve rather than addressing a different edge.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct EdgeId {
     index: u32,
     generation: u32,
@@ -117,6 +119,7 @@ impl std::fmt::Display for EdgeId {
 /// A graph keeps one of these per store and consults it on every lookup, which is what
 /// turns a stale identifier from a silent mis-read into a `None`.
 #[derive(Debug, Clone, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Generations {
     counts: Vec<u32>,
 }
@@ -158,6 +161,7 @@ impl Generations {
 /// Named `Link` rather than `Arc` so that it never has to be disambiguated from
 /// [`std::sync::Arc`] at a use site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Link<W> {
     /// The node on the far end of the connection.
     pub target: NodeId,

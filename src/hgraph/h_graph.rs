@@ -27,6 +27,7 @@ pub use crate::core::view::{EdgeId, NodeId};
 /// supporting multiple edges between the same pair of nodes (multigraph behavior).
 /// It uses `Slab` for efficient storage and retrieval of nodes and edges.
 #[derive(Debug, Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct HeterogeneousGraph<W, N, E>
 where
     W: Copy + PartialEq + Debug,
@@ -44,6 +45,10 @@ where
     /// Without it, every lookup of the edges between two nodes had to scan the whole edge
     /// store — the worst place for a linear scan in a type whose reason for existing is
     /// holding many parallel edges.
+    #[cfg_attr(
+        feature = "serde",
+        serde(with = "crate::core::serde_util::map_as_pairs")
+    )]
     edge_index: HashMap<(NodeId, NodeId), Vec<EdgeId>>,
     /// Reuse counters for node slots, so an identifier held across a removal stops
     /// resolving rather than silently addressing whatever node took the slot.

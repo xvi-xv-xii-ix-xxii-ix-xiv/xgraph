@@ -13,6 +13,9 @@
 
 pub mod algo;
 pub mod filter;
+pub mod io;
+#[cfg(feature = "serde")]
+pub mod serde_util;
 pub mod view;
 
 pub use algo::{
@@ -21,4 +24,5 @@ pub use algo::{
     ShortestPathError, TarjanState, Traversal, TraversalError,
 };
 pub use filter::{EdgeFiltered, NodeFiltered};
+pub use io::{DotAttributes, DotStyle, ToDot};
 pub use view::{EdgeId, Generations, GraphView, Link, NodeId};

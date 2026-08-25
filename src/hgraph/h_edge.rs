@@ -83,6 +83,7 @@ pub trait EdgeType: Clone + Debug {
 /// assert_eq!(edge.attributes.get("since"), Some(&"2020".to_string()));
 /// ```
 #[derive(Debug, Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct HEdge<W, E: EdgeType> {
     /// Unique identifier for the edge.
     pub id: EdgeId,

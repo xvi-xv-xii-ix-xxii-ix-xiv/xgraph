@@ -30,6 +30,7 @@ pub use crate::core::view::{EdgeId, NodeId};
 /// assert!(node.attributes.is_empty());
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Node<W, N> {
     /// The data associated with the node.
     pub data: N,

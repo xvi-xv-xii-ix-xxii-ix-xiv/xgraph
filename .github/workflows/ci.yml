@@ -35,6 +35,8 @@ jobs:
         run: cargo test --no-default-features --features graph
       - name: Test with only the heterogeneous graph
         run: cargo test --no-default-features --features hgraph
+      - name: Test with serde
+        run: cargo test --features serde
 
   lint:
     name: Lint

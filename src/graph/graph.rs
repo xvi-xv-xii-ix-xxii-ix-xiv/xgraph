@@ -79,6 +79,7 @@ impl From<GraphError> for std::io::Error {
 /// let mut directed_graph = Graph::<f64, String, ()>::new(true);
 /// ```
 #[derive(Debug, Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Graph<W, N, E>
 where
     W: Copy + PartialEq,
@@ -91,6 +92,10 @@ where
     /// Maps a normalized `(from, to)` pair to the IDs of the edges connecting them, so that
     /// edge lookups, attribute access, and removal run in time proportional to the number of
     /// parallel edges between the two nodes rather than scanning every edge in the graph.
+    #[cfg_attr(
+        feature = "serde",
+        serde(with = "crate::core::serde_util::map_as_pairs")
+    )]
     edge_index: HashMap<(NodeId, NodeId), Vec<EdgeId>>,
     /// Reuse counters for node slots, so an identifier held across a removal stops
     /// resolving instead of silently addressing whatever node took the slot.

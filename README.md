@@ -87,6 +87,8 @@ or social networks with varied interaction types.
 - **Cycle detection**: for directed and undirected graphs.
 
 ### Advanced Operations
+- Graphviz DOT export, for any graph or filtered view
+- `serde` support behind a feature flag
 - Adjacency matrix conversion
 - Graph validation
 - Batch node/edge operations
@@ -159,6 +161,24 @@ cargo run --example h_basic_usage    # heterogeneous multigraph (Viking trade ro
 
 - `graph` (default): the homogeneous `Graph` type and its algorithms.
 - `hgraph` (default): the `HeterogeneousGraph` multigraph type and its algorithms.
+- `serde`: derives `Serialize`/`Deserialize` on the graph types and their identifiers.
+
+## Visualization
+
+Any graph — or any filtered view of one — renders to Graphviz DOT:
+
+```rust
+use xgraph::core::ToDot;
+use xgraph::graph::Graph;
+
+let mut graph = Graph::<u32, &str, &str>::new(false);
+let oslo = graph.add_node("Oslo");
+let bergen = graph.add_node("Bergen");
+graph.add_edge(oslo, bergen, 500, "rail").unwrap();
+
+std::fs::write("routes.dot", graph.to_dot("routes")).unwrap();
+// dot -Tpng routes.dot -o routes.png
+```
 
 ## Testing & Validation ✅
 

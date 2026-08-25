@@ -32,6 +32,7 @@ pub use crate::core::view::NodeId;
 /// assert!(edge.attributes.is_empty());
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Edge<W, E> {
     /// The ID of the node from which the edge originates.
     pub from: NodeId,

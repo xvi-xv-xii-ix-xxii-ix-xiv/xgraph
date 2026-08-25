@@ -80,6 +80,7 @@ pub trait NodeType: Clone + Eq + Hash + Debug {
 /// assert_eq!(node.attributes.get("population"), Some(&"9000000".to_string()));
 /// ```
 #[derive(Debug, Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct HNode<W, N: NodeType> {
     /// The data associated with the node.
     pub data: N,

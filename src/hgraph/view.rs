@@ -4,6 +4,7 @@
 //! — while the view is a flat sequence of links, so the iterator below walks both levels.
 
 use crate::core::filter::EdgeFiltered;
+use crate::core::io::dot::{DotAttributes, DotStyle};
 use crate::core::view::{EdgeId, Generations, GraphView, Link, NodeId};
 use crate::hgraph::h_edge::EdgeType;
 use crate::hgraph::h_graph::HeterogeneousGraph;
@@ -101,6 +102,39 @@ where
 
     fn edge_endpoints(&self, edge: EdgeId) -> Option<(NodeId, NodeId)> {
         self.edge(edge).map(|e| (e.from, e.to))
+    }
+}
+
+/// Labels nodes and edges with the strings their types render to.
+impl<W, N, E> DotStyle for HeterogeneousGraph<W, N, E>
+where
+    W: Copy + PartialEq + Debug + std::fmt::Display,
+    N: NodeType,
+    E: EdgeType,
+{
+    fn node_attributes(&self, node: NodeId) -> DotAttributes {
+        let mut attributes = match self.node(node) {
+            Some(stored) => DotAttributes::new().label(stored.data.as_string()),
+            None => DotAttributes::new().label(node.to_string()),
+        };
+        if let Some(stored) = self.node(node) {
+            for (key, value) in &stored.attributes {
+                attributes = attributes.set(key.clone(), value.clone());
+            }
+        }
+        attributes
+    }
+
+    fn edge_attributes(&self, edge: EdgeId) -> DotAttributes {
+        let Some(stored) = self.edge(edge) else {
+            return DotAttributes::new();
+        };
+        let mut attributes =
+            DotAttributes::new().label(format!("{} ({})", stored.data.as_string(), stored.weight));
+        for (key, value) in &stored.attributes {
+            attributes = attributes.set(key.clone(), value.clone());
+        }
+        attributes
     }
 }
 
