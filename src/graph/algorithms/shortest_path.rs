@@ -1,17 +1,19 @@
 //! Shortest path algorithms for weighted graphs
 //!
-//! This module provides implementations of algorithms for finding shortest paths in weighted graphs,
-//! specifically Dijkstra's algorithm for graphs with non-negative edge weights. It is designed to be
-//! robust and efficient, with proper error handling to ensure usability in a library context.
+//! This module provides Dijkstra's algorithm for graphs with non-negative edge weights,
+//! reporting either the distances alone, the distances together with the predecessor tree,
+//! or a single reconstructed route.
 //!
 //! # Features
-//! - Dijkstra's algorithm for shortest path computation from a single source
-//! - Support for both directed and undirected graphs
-//! - Comprehensive error handling for invalid inputs
+//! - Dijkstra's algorithm from a single source, for directed and undirected graphs
+//! - Path reconstruction, not just distances
+//! - Weights only need to be partially ordered, so floating-point weights are supported
+//! - Violated preconditions (negative or incomparable weights) are reported as errors
+//!   rather than silently producing a wrong answer
 //!
 //! # Examples
 //!
-//! Basic usage with an undirected graph:
+//! Integer weights:
 //! ```rust
 //! use xgraph::graph::graph::Graph;
 //! use xgraph::graph::algorithms::shortest_path::ShortestPath;
@@ -24,8 +26,25 @@
 //! let distances = graph.dijkstra(a).unwrap();
 //! assert_eq!(distances[&b], 10);
 //! ```
+//!
+//! Floating-point weights and a reconstructed route:
+//! ```rust
+//! use xgraph::graph::graph::Graph;
+//! use xgraph::graph::algorithms::shortest_path::ShortestPath;
+//!
+//! let mut graph = Graph::<f64, &str, &str>::new(false);
+//! let a = graph.add_node("A");
+//! let b = graph.add_node("B");
+//! let c = graph.add_node("C");
+//! graph.add_edge(a, b, 1.5, "road").unwrap();
+//! graph.add_edge(b, c, 2.25, "road").unwrap();
+//!
+//! let (route, cost) = graph.shortest_path_to(a, c).unwrap().unwrap();
+//! assert_eq!(route, vec![a, b, c]);
+//! assert_eq!(cost, 3.75);
+//! ```
 
-use crate::graph::graph::Graph;
+use crate::graph::graph::{Graph, NodeId};
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 use std::fmt::Debug;
@@ -33,14 +52,31 @@ use std::hash::Hash;
 use std::ops::Add;
 
 /// Error type for shortest path computation failures.
-///
-/// Represents errors that may occur during shortest path calculations.
 #[derive(Debug)]
 pub enum ShortestPathError {
     /// Indicates that the starting node does not exist in the graph.
-    InvalidStartNode(usize),
+    InvalidStartNode(NodeId),
+    /// Indicates that the target node does not exist in the graph.
+    InvalidTargetNode(NodeId),
     /// Indicates that a neighbor node referenced in the graph does not exist.
-    InvalidNeighborNode(usize),
+    InvalidNeighborNode(NodeId),
+    /// Indicates an edge with a negative weight, which Dijkstra's algorithm cannot handle.
+    ///
+    /// Rather than returning a plausible-looking but wrong distance map, the precondition
+    /// is reported. Use a Bellman-Ford style algorithm for graphs with negative weights.
+    NegativeWeight {
+        /// The node the offending edge leaves.
+        from: NodeId,
+        /// The node the offending edge enters.
+        to: NodeId,
+    },
+    /// Indicates a weight that does not compare with itself, such as a floating-point NaN.
+    IncomparableWeight {
+        /// The node the offending edge leaves.
+        from: NodeId,
+        /// The node the offending edge enters.
+        to: NodeId,
+    },
 }
 
 impl std::fmt::Display for ShortestPathError {
@@ -49,42 +85,60 @@ impl std::fmt::Display for ShortestPathError {
             ShortestPathError::InvalidStartNode(id) => {
                 write!(f, "Invalid start node: node ID {} not found", id)
             }
+            ShortestPathError::InvalidTargetNode(id) => {
+                write!(f, "Invalid target node: node ID {} not found", id)
+            }
             ShortestPathError::InvalidNeighborNode(id) => {
                 write!(f, "Invalid neighbor node: node ID {} not found", id)
             }
+            ShortestPathError::NegativeWeight { from, to } => write!(
+                f,
+                "Edge {} -> {} has a negative weight; Dijkstra requires non-negative weights",
+                from, to
+            ),
+            ShortestPathError::IncomparableWeight { from, to } => write!(
+                f,
+                "Edge {} -> {} has a weight that does not compare with itself (such as NaN)",
+                from, to
+            ),
         }
     }
 }
 
 impl std::error::Error for ShortestPathError {}
 
-/// Represents a state in Dijkstra's algorithm, including the cost to reach the node and the node index.
+/// A node queued in Dijkstra's algorithm, ordered by the cost of reaching it.
 ///
-/// Used internally by the priority queue to order nodes by their current shortest path cost.
-#[derive(Copy, Clone, Eq, PartialEq)]
+/// The ordering is inverted so that Rust's max-heap behaves as the min-heap the algorithm
+/// needs. Weights are only required to be partially ordered; every cost that reaches the
+/// queue is checked to compare with itself beforehand, so the fallback to `Ordering::Equal`
+/// below is unreachable in practice and never silently reorders the queue.
+#[derive(Copy, Clone)]
 struct State<W> {
-    /// The current shortest cost to reach this node.
+    /// The current shortest known cost to reach this node.
     cost: W,
-    /// The index of the node in the graph.
-    node: usize,
+    /// The node this state refers to.
+    node: NodeId,
 }
 
-/// Implements ordering for `State` to allow comparison based on cost.
-///
-/// # Notes
-/// The ordering is reversed (higher cost first) because `BinaryHeap` in Rust is a max heap by default,
-/// and we need a min heap behavior for Dijkstra's algorithm.
-impl<W: Ord> Ord for State<W> {
-    fn cmp(&self, other: &Self) -> Ordering {
-        other.cost.cmp(&self.cost)
+impl<W: PartialOrd> PartialEq for State<W> {
+    fn eq(&self, other: &Self) -> bool {
+        self.cost.partial_cmp(&other.cost) == Some(Ordering::Equal)
     }
 }
 
-/// Implements partial ordering for `State` to allow comparison based on cost.
-///
-/// # Notes
-/// This is required for `Ord` and ensures consistency with the reversed ordering for a min heap.
-impl<W: Ord> PartialOrd for State<W> {
+impl<W: PartialOrd> Eq for State<W> {}
+
+impl<W: PartialOrd> Ord for State<W> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        other
+            .cost
+            .partial_cmp(&self.cost)
+            .unwrap_or(Ordering::Equal)
+    }
+}
+
+impl<W: PartialOrd> PartialOrd for State<W> {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
@@ -92,50 +146,29 @@ impl<W: Ord> PartialOrd for State<W> {
 
 /// Trait for shortest path calculations in weighted graphs.
 ///
-/// Provides methods for computing shortest paths with proper error handling.
-///
 /// # Type Parameters
-/// - `W`: Edge weight type, must support addition, ordering, copying, default value, conversion from `u8`, and be `Send`.
+/// - `W`: Edge weight type. Must be addable, copyable, partially ordered, and have a
+///   `Default` that represents zero.
 /// - `N`: Node data type, must be clonable, equatable, hashable, and debuggable.
 /// - `E`: Edge data type, must be clonable and debuggable.
-///
-/// # Examples
-/// Finding shortest paths in a transportation network:
-/// ```rust
-/// use xgraph::graph::graph::Graph;
-/// use xgraph::graph::algorithms::shortest_path::ShortestPath;
-///
-/// let mut transport = Graph::<u32, &str, &str>::new(false);
-/// let cities = ["NYC", "Boston", "DC"].map(|n| transport.add_node(n));
-/// transport.add_edge(cities[0], cities[1], 200, "highway").unwrap();
-/// transport.add_edge(cities[1], cities[2], 150, "highway").unwrap();
-///
-/// let nyc_distances = transport.dijkstra(cities[0]).unwrap();
-/// assert_eq!(nyc_distances[&cities[2]], 350);
-/// ```
 pub trait ShortestPath<W, N, E>
 where
-    W: Add<Output = W> + Ord + Copy + Default + From<u8> + Send,
+    W: Add<Output = W> + PartialOrd + Copy + Default,
     N: Clone + Eq + Hash + Debug,
     E: Clone + Default + Debug,
 {
-    /// Calculates shortest paths from a start node using Dijkstra's algorithm.
-    ///
-    /// Computes the shortest path distances from the given `start` node to all reachable nodes
-    /// in the graph, assuming non-negative edge weights.
-    ///
-    /// # Arguments
-    /// - `start`: The ID of the node from which to calculate distances.
+    /// Calculates shortest path distances from a start node using Dijkstra's algorithm.
     ///
     /// # Returns
-    /// - `Ok(HashMap<usize, W>)`: A map with node IDs as keys and their shortest distances from `start` as values.
-    /// - `Err(ShortestPathError)`: If the start node is invalid or if an invalid neighbor is encountered.
+    /// - `Ok(HashMap<NodeId, W>)` mapping every reachable node to its distance from `start`.
+    ///   Unreachable nodes are absent from the map.
+    /// - `Err(ShortestPathError)` if the start node is invalid, or if an edge violates the
+    ///   algorithm's preconditions.
     ///
     /// # Examples
     /// ```rust
     /// use xgraph::graph::graph::Graph;
-    /// use xgraph::graph::algorithms::shortest_path::ShortestPath;
-    /// use xgraph::graph::algorithms::shortest_path::ShortestPathError;
+    /// use xgraph::graph::algorithms::shortest_path::{ShortestPath, ShortestPathError};
     ///
     /// let mut graph = Graph::<u32, i32, &str>::new(true);
     /// let a = graph.add_node(0);
@@ -149,71 +182,167 @@ where
     ///     Err(ShortestPathError::InvalidStartNode(999))
     /// ));
     /// ```
-    fn dijkstra(&self, start: usize) -> Result<HashMap<usize, W>, ShortestPathError>;
+    fn dijkstra(&self, start: NodeId) -> Result<HashMap<NodeId, W>, ShortestPathError>;
+
+    /// Calculates shortest path distances together with the predecessor tree.
+    ///
+    /// The second map sends each reachable node other than `start` to the node preceding it
+    /// on some shortest route, which is what makes a route reconstructable.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use xgraph::graph::graph::Graph;
+    /// use xgraph::graph::algorithms::shortest_path::ShortestPath;
+    ///
+    /// let mut graph = Graph::<u32, i32, &str>::new(true);
+    /// let a = graph.add_node(0);
+    /// let b = graph.add_node(1);
+    /// let c = graph.add_node(2);
+    /// graph.add_edge(a, b, 1, "").unwrap();
+    /// graph.add_edge(b, c, 1, "").unwrap();
+    ///
+    /// let (distances, predecessors) = graph.dijkstra_with_predecessors(a).unwrap();
+    /// assert_eq!(distances[&c], 2);
+    /// assert_eq!(predecessors[&c], b);
+    /// ```
+    #[allow(clippy::type_complexity)]
+    fn dijkstra_with_predecessors(
+        &self,
+        start: NodeId,
+    ) -> Result<(HashMap<NodeId, W>, HashMap<NodeId, NodeId>), ShortestPathError>;
+
+    /// Reconstructs one shortest route between two nodes.
+    ///
+    /// # Returns
+    /// - `Ok(Some((route, cost)))` where `route` starts at `start` and ends at `target`.
+    /// - `Ok(None)` if `target` is unreachable from `start`.
+    /// - `Err(ShortestPathError)` if either endpoint is invalid, or an edge violates the
+    ///   algorithm's preconditions.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use xgraph::graph::graph::Graph;
+    /// use xgraph::graph::algorithms::shortest_path::ShortestPath;
+    ///
+    /// let mut graph = Graph::<u32, i32, &str>::new(true);
+    /// let a = graph.add_node(0);
+    /// let b = graph.add_node(1);
+    /// let unreachable = graph.add_node(2);
+    /// graph.add_edge(a, b, 4, "").unwrap();
+    ///
+    /// assert_eq!(graph.shortest_path_to(a, b).unwrap(), Some((vec![a, b], 4)));
+    /// assert_eq!(graph.shortest_path_to(a, unreachable).unwrap(), None);
+    /// ```
+    fn shortest_path_to(
+        &self,
+        start: NodeId,
+        target: NodeId,
+    ) -> Result<Option<(Vec<NodeId>, W)>, ShortestPathError>;
 }
 
 impl<W, N, E> ShortestPath<W, N, E> for Graph<W, N, E>
 where
-    W: Add<Output = W> + Ord + Copy + Default + From<u8> + Send,
+    W: Add<Output = W> + PartialOrd + Copy + Default,
     N: Clone + Eq + Hash + Debug,
     E: Clone + Default + Debug,
 {
-    fn dijkstra(&self, start: usize) -> Result<HashMap<usize, W>, ShortestPathError> {
+    fn dijkstra(&self, start: NodeId) -> Result<HashMap<NodeId, W>, ShortestPathError> {
+        self.dijkstra_with_predecessors(start)
+            .map(|(distances, _)| distances)
+    }
+
+    fn dijkstra_with_predecessors(
+        &self,
+        start: NodeId,
+    ) -> Result<(HashMap<NodeId, W>, HashMap<NodeId, NodeId>), ShortestPathError> {
         if !self.nodes.contains(start) {
             return Err(ShortestPathError::InvalidStartNode(start));
         }
 
+        let zero = W::default();
         let mut distances = HashMap::new();
+        let mut predecessors = HashMap::new();
         let mut heap = BinaryHeap::new();
 
-        // Initialize the distance to the start node as 0
-        distances.insert(start, W::default());
+        distances.insert(start, zero);
         heap.push(State {
-            cost: W::default(),
+            cost: zero,
             node: start,
         });
 
-        // Process nodes until the heap is empty
         while let Some(State { cost, node }) = heap.pop() {
-            // If a shorter path to this node has already been found, skip processing
-            if let Some(&current_cost) = distances.get(&node) {
-                if cost > current_cost {
-                    continue;
-                }
-            } else {
-                continue;
+            // Skip stale queue entries: a shorter route to this node was settled after this
+            // entry was pushed.
+            match distances.get(&node) {
+                Some(best) if cost > *best => continue,
+                None => continue,
+                _ => {}
             }
 
-            // Update the distance for each neighboring node
             for &(neighbor, _, weight) in &self.nodes[node].neighbors {
                 if !self.nodes.contains(neighbor) {
                     return Err(ShortestPathError::InvalidNeighborNode(neighbor));
                 }
+                if weight < zero {
+                    return Err(ShortestPathError::NegativeWeight {
+                        from: node,
+                        to: neighbor,
+                    });
+                }
 
                 let next_cost = cost + weight;
+                // A value that does not compare with itself (a NaN, say) would make the
+                // queue's ordering incoherent, so it is rejected before it can enter.
+                if next_cost.partial_cmp(&next_cost).is_none() {
+                    return Err(ShortestPathError::IncomparableWeight {
+                        from: node,
+                        to: neighbor,
+                    });
+                }
 
-                match distances.entry(neighbor) {
-                    std::collections::hash_map::Entry::Occupied(mut entry) => {
-                        if next_cost < *entry.get() {
-                            entry.insert(next_cost);
-                            heap.push(State {
-                                cost: next_cost,
-                                node: neighbor,
-                            });
-                        }
-                    }
-                    std::collections::hash_map::Entry::Vacant(entry) => {
-                        entry.insert(next_cost);
-                        heap.push(State {
-                            cost: next_cost,
-                            node: neighbor,
-                        });
-                    }
+                let improved = match distances.get(&neighbor) {
+                    Some(current) => next_cost < *current,
+                    None => true,
+                };
+                if improved {
+                    distances.insert(neighbor, next_cost);
+                    predecessors.insert(neighbor, node);
+                    heap.push(State {
+                        cost: next_cost,
+                        node: neighbor,
+                    });
                 }
             }
         }
 
-        Ok(distances)
+        Ok((distances, predecessors))
+    }
+
+    fn shortest_path_to(
+        &self,
+        start: NodeId,
+        target: NodeId,
+    ) -> Result<Option<(Vec<NodeId>, W)>, ShortestPathError> {
+        if !self.nodes.contains(target) {
+            return Err(ShortestPathError::InvalidTargetNode(target));
+        }
+
+        let (distances, predecessors) = self.dijkstra_with_predecessors(start)?;
+        let Some(&total) = distances.get(&target) else {
+            return Ok(None);
+        };
+
+        let mut route = vec![target];
+        let mut current = target;
+        while current != start {
+            current = *predecessors
+                .get(&current)
+                .expect("every reachable node other than the start has a predecessor");
+            route.push(current);
+        }
+        route.reverse();
+
+        Ok(Some((route, total)))
     }
 }
 
@@ -256,6 +385,85 @@ mod tests {
         assert!(matches!(
             graph.dijkstra(999),
             Err(ShortestPathError::InvalidStartNode(999))
+        ));
+    }
+
+    /// Floating-point weights were rejected outright while the trait demanded `W: Ord`.
+    #[test]
+    fn test_dijkstra_with_float_weights() {
+        let mut graph = Graph::<f64, (), ()>::new(false);
+        let n0 = graph.add_node(());
+        let n1 = graph.add_node(());
+        let n2 = graph.add_node(());
+
+        graph.add_edge(n0, n1, 1.5, ()).unwrap();
+        graph.add_edge(n1, n2, 2.25, ()).unwrap();
+        graph.add_edge(n0, n2, 10.0, ()).unwrap();
+
+        let distances = graph.dijkstra(n0).unwrap();
+        assert_eq!(distances[&n2], 3.75);
+    }
+
+    #[test]
+    fn test_shortest_path_reconstruction() {
+        let mut graph = Graph::<u32, (), ()>::new(false);
+        let n0 = graph.add_node(());
+        let n1 = graph.add_node(());
+        let n2 = graph.add_node(());
+        let n3 = graph.add_node(());
+
+        graph.add_edge(n0, n1, 1, ()).unwrap();
+        graph.add_edge(n1, n3, 1, ()).unwrap();
+        graph.add_edge(n0, n2, 5, ()).unwrap();
+        graph.add_edge(n2, n3, 5, ()).unwrap();
+
+        assert_eq!(
+            graph.shortest_path_to(n0, n3).unwrap(),
+            Some((vec![n0, n1, n3], 2))
+        );
+        // A node is trivially reachable from itself at zero cost.
+        assert_eq!(graph.shortest_path_to(n0, n0).unwrap(), Some((vec![n0], 0)));
+    }
+
+    #[test]
+    fn test_unreachable_target_is_none_not_an_error() {
+        let mut graph = Graph::<u32, (), ()>::new(true);
+        let n0 = graph.add_node(());
+        let n1 = graph.add_node(());
+
+        assert_eq!(graph.shortest_path_to(n0, n1).unwrap(), None);
+        assert!(matches!(
+            graph.shortest_path_to(n0, 999),
+            Err(ShortestPathError::InvalidTargetNode(999))
+        ));
+    }
+
+    /// Dijkstra is simply wrong on negative weights, so the precondition is reported
+    /// instead of a plausible-looking distance map.
+    #[test]
+    fn test_negative_weight_is_rejected() {
+        let mut graph = Graph::<i32, (), ()>::new(true);
+        let n0 = graph.add_node(());
+        let n1 = graph.add_node(());
+        graph.add_edge(n0, n1, -3, ()).unwrap();
+
+        assert!(matches!(
+            graph.dijkstra(n0),
+            Err(ShortestPathError::NegativeWeight { .. })
+        ));
+    }
+
+    /// A NaN weight would make the priority queue's ordering incoherent.
+    #[test]
+    fn test_nan_weight_is_rejected() {
+        let mut graph = Graph::<f64, (), ()>::new(true);
+        let n0 = graph.add_node(());
+        let n1 = graph.add_node(());
+        graph.add_edge(n0, n1, f64::NAN, ()).unwrap();
+
+        assert!(matches!(
+            graph.dijkstra(n0),
+            Err(ShortestPathError::IncomparableWeight { .. })
         ));
     }
 }
