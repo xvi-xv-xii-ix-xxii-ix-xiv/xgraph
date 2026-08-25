@@ -3,6 +3,30 @@ use slab::Slab;
 use std::collections::HashMap;
 use std::fmt::Debug;
 
+/// Error type for heterogeneous graph operations.
+///
+/// Replaces the `String` errors and bare `bool` returns the graph used to report failures
+/// with, so that callers can match on the cause instead of parsing a message or guessing
+/// why an operation returned `false`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HGraphError {
+    /// Indicates that no node with the given ID exists.
+    InvalidNodeId(NodeId),
+    /// Indicates that no edge with the given ID exists.
+    InvalidEdgeId(EdgeId),
+}
+
+impl std::fmt::Display for HGraphError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            HGraphError::InvalidNodeId(id) => write!(f, "Invalid node ID: {}", id),
+            HGraphError::InvalidEdgeId(id) => write!(f, "Invalid edge ID: {}", id),
+        }
+    }
+}
+
+impl std::error::Error for HGraphError {}
+
 /// Type alias for node identifiers in the graph.
 pub type NodeId = usize;
 
@@ -14,7 +38,7 @@ pub type EdgeId = usize;
 /// This structure represents a graph where nodes and edges can have custom data types,
 /// supporting multiple edges between the same pair of nodes (multigraph behavior).
 /// It uses `Slab` for efficient storage and retrieval of nodes and edges.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct HeterogeneousGraph<W, N, E>
 where
     W: Copy + PartialEq + Debug,
@@ -27,6 +51,12 @@ where
     pub edges: Slab<HEdge<W, E>>,
     /// Indicates whether the graph is directed.
     pub directed: bool,
+    /// Maps a normalized `(from, to)` pair to the IDs of the edges connecting them.
+    ///
+    /// Without it, every lookup of the edges between two nodes had to scan the whole edge
+    /// store — the worst place for a linear scan in a type whose reason for existing is
+    /// holding many parallel edges.
+    edge_index: HashMap<(NodeId, NodeId), Vec<EdgeId>>,
 }
 
 impl<W, N, E> HeterogeneousGraph<W, N, E>
@@ -47,6 +77,7 @@ where
             nodes: Slab::new(),
             edges: Slab::new(),
             directed,
+            edge_index: HashMap::new(),
         }
     }
 
@@ -70,18 +101,22 @@ where
     /// * `edge_data` - The data associated with the edge.
     ///
     /// # Returns
-    /// A `Result` containing the `EdgeId` if successful, or an error message if the node IDs are invalid.
+    /// - `Ok(EdgeId)` identifying the newly created edge.
+    /// - `Err(HGraphError::InvalidNodeId)` if either endpoint does not exist.
     pub fn add_edge(
         &mut self,
         from: NodeId,
         to: NodeId,
         weight: W,
         edge_data: E,
-    ) -> Result<EdgeId, String> {
+    ) -> Result<EdgeId, HGraphError> {
         let (from, to) = self.normalize_edge(from, to);
 
-        if !self.nodes.contains(from) || !self.nodes.contains(to) {
-            return Err(format!("Invalid node IDs: {} or {}", from, to));
+        if !self.nodes.contains(from) {
+            return Err(HGraphError::InvalidNodeId(from));
+        }
+        if !self.nodes.contains(to) {
+            return Err(HGraphError::InvalidNodeId(to));
         }
 
         // The key reserved by `vacant_key` is the one `insert` will use, so the
@@ -89,6 +124,7 @@ where
         let edge_id = self.edges.vacant_key();
         let edge = HEdge::new(edge_id, from, to, weight, edge_data);
         let edge_id = self.edges.insert(edge);
+        self.edge_index.entry((from, to)).or_default().push(edge_id);
 
         self.nodes[from].add_neighbor(to, edge_id, weight);
         if !self.directed {
@@ -104,17 +140,74 @@ where
     /// * `edge_id` - The `EdgeId` of the edge to remove.
     ///
     /// # Returns
-    /// A boolean indicating whether the edge was successfully removed.
-    pub fn remove_edge(&mut self, edge_id: EdgeId) -> bool {
-        if let Some(edge) = self.edges.try_remove(edge_id) {
-            self.nodes[edge.from].remove_edge(edge.to, edge_id);
-            if !self.directed {
-                self.nodes[edge.to].remove_edge(edge.from, edge_id);
-            }
-            true
-        } else {
-            false
+    /// - `Ok(())` if the edge existed and was removed.
+    /// - `Err(HGraphError::InvalidEdgeId)` if no edge with that ID exists.
+    pub fn remove_edge(&mut self, edge_id: EdgeId) -> Result<(), HGraphError> {
+        let edge = self
+            .edges
+            .try_remove(edge_id)
+            .ok_or(HGraphError::InvalidEdgeId(edge_id))?;
+
+        self.unindex_edge(edge.from, edge.to, edge_id);
+
+        if let Some(node) = self.nodes.get_mut(edge.from) {
+            node.remove_edge(edge.to, edge_id);
         }
+        if !self.directed {
+            if let Some(node) = self.nodes.get_mut(edge.to) {
+                node.remove_edge(edge.from, edge_id);
+            }
+        }
+        Ok(())
+    }
+
+    /// Removes a node and every edge incident to it.
+    ///
+    /// # Arguments
+    /// * `node` - The `NodeId` of the node to remove.
+    ///
+    /// # Returns
+    /// - `Ok(true)` if the node existed and was removed.
+    /// - `Ok(false)` if no such node exists.
+    pub fn remove_node(&mut self, node: NodeId) -> Result<bool, HGraphError> {
+        if !self.nodes.contains(node) {
+            return Ok(false);
+        }
+
+        let incident: Vec<EdgeId> = self
+            .edges
+            .iter()
+            .filter(|(_, e)| e.from == node || e.to == node)
+            .map(|(id, _)| id)
+            .collect();
+
+        for edge_id in incident {
+            self.remove_edge(edge_id)?;
+        }
+
+        // Any adjacency entry still pointing at the node would outlive it, so drop those too.
+        for (_, other) in self.nodes.iter_mut() {
+            other.remove_neighbor(node);
+        }
+
+        self.nodes.remove(node);
+        Ok(true)
+    }
+
+    /// Drops one edge ID from the `(from, to)` bucket of the edge index.
+    fn unindex_edge(&mut self, from: NodeId, to: NodeId, edge_id: EdgeId) {
+        if let Some(ids) = self.edge_index.get_mut(&(from, to)) {
+            ids.retain(|&id| id != edge_id);
+            if ids.is_empty() {
+                self.edge_index.remove(&(from, to));
+            }
+        }
+    }
+
+    /// Returns the IDs of every edge connecting two nodes, in insertion order.
+    pub fn edges_between(&self, from: NodeId, to: NodeId) -> Vec<EdgeId> {
+        let (a, b) = self.normalize_edge(from, to);
+        self.edge_index.get(&(a, b)).cloned().unwrap_or_default()
     }
 
     /// Retrieves the data of a node.
@@ -148,10 +241,9 @@ where
     /// # Returns
     /// A vector of tuples containing the `EdgeId`, a reference to the edge's data, and the edge's weight.
     pub fn get_edges_between(&self, from: NodeId, to: NodeId) -> Vec<(EdgeId, &E, W)> {
-        self.edges
-            .iter()
-            .filter(|(_, e)| self.edge_matches(e, from, to))
-            .map(|(id, e)| (id, &e.data, e.weight))
+        self.edges_between(from, to)
+            .into_iter()
+            .filter_map(|id| self.edges.get(id).map(|e| (id, &e.data, e.weight)))
             .collect()
     }
 
@@ -163,14 +255,20 @@ where
     /// * `value` - The value of the attribute.
     ///
     /// # Returns
-    /// A boolean indicating whether the attribute was successfully set.
-    pub fn set_node_attribute(&mut self, node: NodeId, key: String, value: String) -> bool {
-        if let Some(node) = self.nodes.get_mut(node) {
-            node.attributes.insert(key, value);
-            true
-        } else {
-            false
-        }
+    /// - `Ok(())` if the attribute was set.
+    /// - `Err(HGraphError::InvalidNodeId)` if no such node exists.
+    pub fn set_node_attribute(
+        &mut self,
+        node: NodeId,
+        key: String,
+        value: String,
+    ) -> Result<(), HGraphError> {
+        self.nodes
+            .get_mut(node)
+            .ok_or(HGraphError::InvalidNodeId(node))?
+            .attributes
+            .insert(key, value);
+        Ok(())
     }
 
     /// Sets an attribute for an edge by its `EdgeId`.
@@ -181,14 +279,20 @@ where
     /// * `value` - The value of the attribute.
     ///
     /// # Returns
-    /// A boolean indicating whether the attribute was successfully set.
-    pub fn set_edge_attribute(&mut self, edge_id: EdgeId, key: String, value: String) -> bool {
-        if let Some(edge) = self.edges.get_mut(edge_id) {
-            edge.attributes.insert(key, value);
-            true
-        } else {
-            false
-        }
+    /// - `Ok(())` if the attribute was set.
+    /// - `Err(HGraphError::InvalidEdgeId)` if no such edge exists.
+    pub fn set_edge_attribute(
+        &mut self,
+        edge_id: EdgeId,
+        key: String,
+        value: String,
+    ) -> Result<(), HGraphError> {
+        self.edges
+            .get_mut(edge_id)
+            .ok_or(HGraphError::InvalidEdgeId(edge_id))?
+            .attributes
+            .insert(key, value);
+        Ok(())
     }
 
     /// Retrieves all neighboring nodes with their edges.
@@ -221,7 +325,16 @@ where
             })
         });
 
-        edges_valid && neighbors_valid
+        let index_valid = self.edge_index.iter().all(|(&(a, b), ids)| {
+            ids.iter()
+                .all(|&id| self.edges.get(id).is_some_and(|e| (e.from, e.to) == (a, b)))
+        }) && self.edges.iter().all(|(id, e)| {
+            self.edge_index
+                .get(&(e.from, e.to))
+                .is_some_and(|ids| ids.contains(&id))
+        });
+
+        edges_valid && neighbors_valid && index_valid
     }
 
     /// Normalizes edge direction for undirected graphs.
@@ -230,15 +343,6 @@ where
             std::mem::swap(&mut from, &mut to);
         }
         (from, to)
-    }
-
-    /// Checks if an edge matches the given `from` and `to` nodes.
-    fn edge_matches(&self, edge: &HEdge<W, E>, from: NodeId, to: NodeId) -> bool {
-        if self.directed {
-            edge.from == from && edge.to == to
-        } else {
-            (edge.from == from && edge.to == to) || (edge.from == to && edge.to == from)
-        }
     }
 
     /// Returns all edges in the graph as a vector of (from, to, weight, edge_data).
@@ -265,10 +369,10 @@ where
         from: NodeId,
         to: NodeId,
     ) -> Option<&HashMap<String, String>> {
-        self.edges
-            .iter()
-            .find(|(_, edge)| self.edge_matches(edge, from, to))
-            .map(|(_, edge)| &edge.attributes)
+        self.edges_between(from, to)
+            .first()
+            .and_then(|&id| self.edges.get(id))
+            .map(|edge| &edge.attributes)
     }
 }
 
@@ -376,7 +480,7 @@ mod tests {
         assert_eq!(edges[0].1.road_type, "Eurostar");
         assert_eq!(edges[1].1.road_type, "Flight");
 
-        graph.remove_edge(edge1);
+        graph.remove_edge(edge1).unwrap();
         assert_eq!(graph.get_edges_between(london, paris).len(), 1);
         assert!(graph.validate_graph());
     }
@@ -440,10 +544,20 @@ mod tests {
             )
             .unwrap();
 
-        assert!(graph.set_node_attribute(n1, "type".to_string(), "city".to_string()));
-        assert!(graph.set_edge_attribute(edge_id, "condition".to_string(), "good".to_string()));
-        assert!(!graph.set_node_attribute(999, "key".to_string(), "value".to_string()));
-        assert!(!graph.set_edge_attribute(999, "key".to_string(), "value".to_string()));
+        graph
+            .set_node_attribute(n1, "type".to_string(), "city".to_string())
+            .unwrap();
+        graph
+            .set_edge_attribute(edge_id, "condition".to_string(), "good".to_string())
+            .unwrap();
+        assert_eq!(
+            graph.set_node_attribute(999, "key".to_string(), "value".to_string()),
+            Err(HGraphError::InvalidNodeId(999))
+        );
+        assert_eq!(
+            graph.set_edge_attribute(999, "key".to_string(), "value".to_string()),
+            Err(HGraphError::InvalidEdgeId(999))
+        );
 
         assert_eq!(
             graph.nodes[n1].attributes.get("type"),
@@ -474,5 +588,71 @@ mod tests {
         );
         assert!(result.is_err());
         assert_eq!(graph.edges.len(), 0);
+    }
+
+    #[test]
+    fn test_remove_node_drops_incident_edges() {
+        let mut graph = HeterogeneousGraph::<f64, City, Road>::new(false);
+        let a = graph.add_node(City { name: "A".into(), population: 1 });
+        let b = graph.add_node(City { name: "B".into(), population: 2 });
+        let c = graph.add_node(City { name: "C".into(), population: 3 });
+        graph.add_edge(a, b, 1.0, Road { length: 1.0, road_type: "r".into() }).unwrap();
+        graph.add_edge(a, b, 2.0, Road { length: 2.0, road_type: "s".into() }).unwrap();
+        graph.add_edge(b, c, 3.0, Road { length: 3.0, road_type: "t".into() }).unwrap();
+
+        assert!(graph.remove_node(b).unwrap());
+
+        assert_eq!(graph.edges.len(), 0);
+        assert!(graph.get_neighbors(a).is_empty());
+        assert!(graph.get_neighbors(c).is_empty());
+        assert!(graph.edges_between(a, b).is_empty());
+        assert!(graph.validate_graph());
+        // Removing a node that is not there is not an error, just no work.
+        assert!(!graph.remove_node(b).unwrap());
+    }
+
+    #[test]
+    fn test_removing_one_parallel_edge_keeps_the_other() {
+        let mut graph = HeterogeneousGraph::<f64, City, Road>::new(false);
+        let a = graph.add_node(City { name: "A".into(), population: 1 });
+        let b = graph.add_node(City { name: "B".into(), population: 2 });
+        let rail = graph.add_edge(a, b, 1.0, Road { length: 1.0, road_type: "rail".into() }).unwrap();
+        let road = graph.add_edge(a, b, 2.0, Road { length: 2.0, road_type: "road".into() }).unwrap();
+
+        graph.remove_edge(rail).unwrap();
+
+        assert_eq!(graph.edges_between(a, b), vec![road]);
+        assert_eq!(graph.get_neighbors(a).len(), 1);
+        assert!(graph.validate_graph());
+        assert_eq!(
+            graph.remove_edge(rail),
+            Err(HGraphError::InvalidEdgeId(rail))
+        );
+    }
+
+    #[test]
+    fn test_graph_is_cloneable_and_independent() {
+        let mut graph = HeterogeneousGraph::<f64, City, Road>::new(false);
+        let a = graph.add_node(City { name: "A".into(), population: 1 });
+        let b = graph.add_node(City { name: "B".into(), population: 2 });
+        let edge = graph.add_edge(a, b, 1.0, Road { length: 1.0, road_type: "rail".into() }).unwrap();
+
+        let mut copy = graph.clone();
+        copy.remove_edge(edge).unwrap();
+
+        assert_eq!(graph.edges.len(), 1);
+        assert_eq!(copy.edges.len(), 0);
+        assert!(graph.validate_graph() && copy.validate_graph());
+    }
+
+    #[test]
+    fn test_invalid_node_id_is_reported_precisely() {
+        let mut graph = HeterogeneousGraph::<f64, City, Road>::new(false);
+        let a = graph.add_node(City { name: "A".into(), population: 1 });
+
+        assert_eq!(
+            graph.add_edge(a, 999, 1.0, Road::default()),
+            Err(HGraphError::InvalidNodeId(999))
+        );
     }
 }

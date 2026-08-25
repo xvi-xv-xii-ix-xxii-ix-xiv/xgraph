@@ -123,23 +123,24 @@ where
         for (_id, node) in self.nodes.iter() {
             let new_id = new_graph.add_node(N2::default());
             for (key, value) in &node.attributes {
-                new_graph.set_node_attribute(new_id, key.clone(), value.clone());
+                // The node was just added, so its ID is necessarily valid.
+                let _ = new_graph.set_node_attribute(new_id, key.clone(), value.clone());
             }
         }
 
-        // Copy edges with default data and preserve attributes
-        for (from, to, weight, _edge_data) in self.get_all_edges() {
-            new_graph
-                .add_edge(from, to, weight, E2::default())
+        // Copy edges with default data and preserve attributes. Iterating the edge store
+        // rather than the node pairs keeps each parallel edge's own attributes with it.
+        for (_, edge) in self.edges.iter() {
+            let (from, to) = (edge.from, edge.to);
+            let new_edge_id = new_graph
+                .add_edge(from, to, edge.weight, E2::default())
                 .map_err(|e| GraphConversionError::EdgeAdditionError {
                     from,
                     to,
                     message: e.to_string(),
                 })?;
-            if let Some(attrs) = self.get_all_edge_attributes(from, to) {
-                for (key, value) in attrs {
-                    new_graph.set_edge_attribute(from, key.clone(), value.clone());
-                }
+            for (key, value) in &edge.attributes {
+                let _ = new_graph.set_edge_attribute(new_edge_id, key.clone(), value.clone());
             }
         }
 
@@ -158,23 +159,23 @@ where
         for (_id, node) in self.nodes.iter() {
             let new_id = new_graph.add_node(node.data.as_string());
             for (key, value) in &node.attributes {
-                new_graph.set_node_attribute(new_id, key.clone(), value.clone());
+                let _ = new_graph.set_node_attribute(new_id, key.clone(), value.clone());
             }
         }
 
-        // Copy edges as strings and preserve attributes
-        for (from, to, weight, edge_data) in self.get_all_edges() {
-            new_graph
-                .add_edge(from, to, weight, edge_data.as_string())
+        // Copy edges as strings and preserve attributes, one entry per stored edge so that
+        // parallel edges keep their own data and attributes.
+        for (_, edge) in self.edges.iter() {
+            let (from, to) = (edge.from, edge.to);
+            let new_edge_id = new_graph
+                .add_edge(from, to, edge.weight, edge.data.as_string())
                 .map_err(|e| GraphConversionError::EdgeAdditionError {
                     from,
                     to,
                     message: e.to_string(),
                 })?;
-            if let Some(attrs) = self.get_all_edge_attributes(from, to) {
-                for (key, value) in attrs {
-                    new_graph.set_edge_attribute(from, key.clone(), value.clone());
-                }
+            for (key, value) in &edge.attributes {
+                let _ = new_graph.set_edge_attribute(new_edge_id, key.clone(), value.clone());
             }
         }
 

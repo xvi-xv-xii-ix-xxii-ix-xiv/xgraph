@@ -12,6 +12,6 @@ pub use algorithms::{
 };
 pub use conversion::h_graph_conversion;
 pub use h_edge::HEdge;
-pub use h_graph::HeterogeneousGraph;
+pub use h_graph::{HGraphError, HeterogeneousGraph};
 pub use h_node::HNode;
 pub use io::hcsv_io;

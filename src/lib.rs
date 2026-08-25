@@ -19,5 +19,5 @@ pub use graph::{
 #[cfg(feature = "hgraph")]
 pub use hgraph::{
     h_bridges, h_centrality, h_connectivity, h_leiden_clustering, h_search, h_shortest_path,
-    h_wiedemann_ford, HEdge, HNode, HeterogeneousGraph,
+    h_wiedemann_ford, HEdge, HGraphError, HNode, HeterogeneousGraph,
 };

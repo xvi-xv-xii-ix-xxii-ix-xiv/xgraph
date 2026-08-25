@@ -47,6 +47,10 @@ pub enum CsvIoError {
         /// The underlying parse error details.
         details: String,
     },
+    /// An edge in the CSV refers to a node ID that the nodes file did not define.
+    UnknownNode(usize),
+    /// Building the graph from the parsed rows failed.
+    GraphError(crate::hgraph::h_graph::HGraphError),
 }
 
 #[cfg(feature = "hgraph")]
@@ -60,6 +64,10 @@ impl std::fmt::Display for CsvIoError {
                 value,
                 details,
             } => write!(f, "Failed to parse {} '{}': {}", field, value, details),
+            CsvIoError::UnknownNode(id) => {
+                write!(f, "Edge refers to node ID {}, which the nodes file does not define", id)
+            }
+            CsvIoError::GraphError(e) => write!(f, "Failed to build the graph: {}", e),
         }
     }
 }
@@ -296,6 +304,9 @@ where
         <E as std::str::FromStr>::Err: std::fmt::Debug,
     {
         let mut graph = HeterogeneousGraph::new(directed);
+        // The IDs written to the file are not reused: a graph saved after node removals has
+        // non-contiguous IDs, so edges have to be translated through this mapping.
+        let mut node_ids: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
 
         // --- Load Nodes ---
         let nodes_reader = BufReader::new(File::open(nodes_file).map_err(CsvIoError::IoError)?);
@@ -323,18 +334,24 @@ where
                     line_num + 2
                 )));
             }
-            let _node_id: usize = parts[0].parse().unwrap_or_default(); // Ignored, new ID assigned
+            let file_id: usize = parts[0].parse().map_err(|e| CsvIoError::ParseError {
+                field: "node_id".to_string(),
+                value: parts[0].to_string(),
+                details: format!("{:?}", e),
+            })?;
             let data = parts[1].parse().map_err(|e| CsvIoError::ParseError {
                 field: "node data".to_string(),
                 value: parts[1].to_string(),
                 details: format!("{:?}", e),
             })?;
             let node = graph.add_node(data);
+            node_ids.insert(file_id, node);
 
             // Load attributes
             for (key, value) in attr_keys.iter().zip(parts.iter().skip(2)) {
                 if !value.is_empty() {
-                    graph.set_node_attribute(node, key.to_string(), value.to_string());
+                    // The node was just added, so its ID is necessarily valid.
+                    let _ = graph.set_node_attribute(node, key.to_string(), value.to_string());
                 }
             }
         }
@@ -365,9 +382,19 @@ where
                     line_num + 2
                 )));
             }
-            let _edge_id: usize = parts[0].parse().unwrap_or_default(); // Ignored, new ID assigned
-            let from: usize = parts[1].parse().unwrap_or_default();
-            let to: usize = parts[2].parse().unwrap_or_default();
+            let parse_endpoint = |field: &str, raw: &str| -> std::result::Result<usize, CsvIoError> {
+                let file_id: usize = raw.parse().map_err(|e| CsvIoError::ParseError {
+                    field: field.to_string(),
+                    value: raw.to_string(),
+                    details: format!("{:?}", e),
+                })?;
+                node_ids
+                    .get(&file_id)
+                    .copied()
+                    .ok_or(CsvIoError::UnknownNode(file_id))
+            };
+            let from = parse_endpoint("from", parts[1])?;
+            let to = parse_endpoint("to", parts[2])?;
             let weight = parts[3].parse().map_err(|e| CsvIoError::ParseError {
                 field: "weight".to_string(),
                 value: parts[3].to_string(),
@@ -379,12 +406,15 @@ where
                 details: format!("{:?}", e),
             })?;
 
-            let edge_id = graph.add_edge(from, to, weight, data).unwrap_or_default(); // Assuming add_edge returns Result<usize, _>
+            let edge_id = graph
+                .add_edge(from, to, weight, data)
+                .map_err(CsvIoError::GraphError)?;
 
             // Load attributes
             for (key, value) in attr_keys.iter().zip(parts.iter().skip(5)) {
                 if !value.is_empty() {
-                    graph.set_edge_attribute(edge_id, key.to_string(), value.to_string());
+                    // The edge was just added, so its ID is necessarily valid.
+                    let _ = graph.set_edge_attribute(edge_id, key.to_string(), value.to_string());
                 }
             }
         }
@@ -459,8 +489,8 @@ mod tests {
         let edge_id = graph
             .add_edge(n1, n2, 1, TestEdge("edge".to_string()))
             .unwrap();
-        graph.set_node_attribute(n1, "color".to_string(), "red".to_string());
-        graph.set_edge_attribute(edge_id, "type".to_string(), "road".to_string());
+        graph.set_node_attribute(n1, "color".to_string(), "red".to_string()).unwrap();
+        graph.set_edge_attribute(edge_id, "type".to_string(), "road".to_string()).unwrap();
 
         assert!(graph
             .save_to_csv("test_nodes_basic.csv", "test_edges_basic.csv")
@@ -496,9 +526,9 @@ mod tests {
         let edge2 = graph
             .add_edge(n1, n2, 2.0, TestEdge("colleague".to_string()))
             .unwrap();
-        graph.set_node_attribute(n1, "type".to_string(), "person".to_string());
-        graph.set_edge_attribute(edge1, "strength".to_string(), "strong".to_string());
-        graph.set_edge_attribute(edge2, "strength".to_string(), "weak".to_string());
+        graph.set_node_attribute(n1, "type".to_string(), "person".to_string()).unwrap();
+        graph.set_edge_attribute(edge1, "strength".to_string(), "strong".to_string()).unwrap();
+        graph.set_edge_attribute(edge2, "strength".to_string(), "weak".to_string()).unwrap();
 
         assert!(graph
             .save_to_csv("test_nodes_multi.csv", "test_edges_multi.csv")

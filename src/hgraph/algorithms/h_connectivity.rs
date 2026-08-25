@@ -467,7 +467,8 @@ where
             let new_id = transposed.add_node(node.data.clone());
             node_map.insert(id, new_id);
             for (key, value) in &node.attributes {
-                transposed.set_node_attribute(new_id, key.clone(), value.clone());
+                // The node was just added, so its ID is necessarily valid.
+                let _ = transposed.set_node_attribute(new_id, key.clone(), value.clone());
             }
         }
 
@@ -480,7 +481,7 @@ where
                     .expect("Invalid edge in transpose");
 
                 for (key, value) in &edge.attributes {
-                    transposed.set_edge_attribute(new_edge_id, key.clone(), value.clone());
+                    let _ = transposed.set_edge_attribute(new_edge_id, key.clone(), value.clone());
                 }
             }
         }

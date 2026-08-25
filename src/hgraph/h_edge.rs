@@ -85,7 +85,7 @@ pub trait EdgeType: Clone + Debug {
 /// assert_eq!(edge.data.as_string(), "friend");
 /// assert_eq!(edge.attributes.get("since"), Some(&"2020".to_string()));
 /// ```
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct HEdge<W, E: EdgeType> {
     /// Unique identifier for the edge.
     pub id: EdgeId,

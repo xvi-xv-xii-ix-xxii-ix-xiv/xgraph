@@ -82,7 +82,7 @@ pub trait NodeType: Clone + Eq + Hash + Debug {
 /// assert_eq!(node.neighbors[0], (1, vec![(0, 100.0)]));
 /// assert_eq!(node.attributes.get("population"), Some(&"9000000".to_string()));
 /// ```
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct HNode<W, N: NodeType> {
     /// The data associated with the node.
     pub data: N,
@@ -133,7 +133,7 @@ impl<W, N: NodeType> HNode<W, N> {
     /// Removes an edge to a specific neighbor based on its edge ID.
     ///
     /// If the neighbor exists and the edge ID matches, the edge is removed from the neighbor's edge list.
-    /// If the edge list becomes empty, the neighbor remains in the list (not removed).
+    /// When that leaves the neighbour with no edges at all, the neighbour entry is dropped.
     ///
     /// # Arguments
     /// - `neighbor`: The `NodeId` of the neighbor.
@@ -143,6 +143,29 @@ impl<W, N: NodeType> HNode<W, N> {
         if let Some((_, edges)) = self.neighbors.iter_mut().find(|(id, _)| *id == neighbor) {
             edges.retain(|&(id, _)| id != edge_id);
         }
+        // Drop the neighbour entirely once its last edge is gone, so that iterating the
+        // neighbours never yields a node this one is no longer connected to.
+        self.neighbors.retain(|(_, edges)| !edges.is_empty());
+    }
+
+    /// Removes every edge to a specific neighbour.
+    ///
+    /// # Arguments
+    /// - `neighbor`: The `NodeId` of the neighbour to disconnect from.
+    ///
+    /// # Returns
+    /// The IDs of the edges that were removed.
+    pub fn remove_neighbor(&mut self, neighbor: NodeId) -> Vec<EdgeId> {
+        let mut removed = Vec::new();
+        self.neighbors.retain(|(id, edges)| {
+            if *id == neighbor {
+                removed.extend(edges.iter().map(|&(edge_id, _)| edge_id));
+                false
+            } else {
+                true
+            }
+        });
+        removed
     }
 }
 
