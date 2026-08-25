@@ -27,8 +27,9 @@
 //! assert_eq!(graph.bfs_path(a, b).unwrap(), Some(vec![a, b]));
 //! ```
 
-use crate::graph::graph::{EdgeId, Graph};
-use std::collections::{HashMap, HashSet, VecDeque};
+use crate::core::algo::traversal::TraversalError;
+use crate::graph::graph::Graph;
+use std::collections::HashSet;
 use std::fmt::Debug;
 use std::hash::Hash;
 
@@ -53,6 +54,14 @@ impl std::fmt::Display for SearchError {
 
 impl std::error::Error for SearchError {}
 
+impl From<TraversalError> for SearchError {
+    fn from(error: TraversalError) -> Self {
+        match error {
+            TraversalError::InvalidNode(id) => SearchError::InvalidNode(id),
+        }
+    }
+}
+
 /// Trait for graph search operations.
 ///
 /// Provides fundamental algorithms for graph traversal and analysis with error handling.
@@ -75,6 +84,11 @@ impl std::error::Error for SearchError {}
 /// assert!(graph.has_path(a, b).unwrap());
 /// assert_eq!(graph.bfs_path(a, b).unwrap(), Some(vec![a, b]));
 /// ```
+#[deprecated(
+    since = "3.0.0",
+    note = "superseded by `xgraph::core::Traversal`, which is implemented for every graph \
+            view — including filtered ones — and carries no unused type parameters"
+)]
 pub trait Search<W, N, E>
 where
     W: Copy + Default + PartialEq,
@@ -152,6 +166,11 @@ where
     /// # Returns
     /// - `Ok(bool)`: `true` if a path to `target` is found, `false` otherwise.
     /// - `Err(SearchError)`: If `current` or `target` is not a valid node.
+    #[deprecated(
+        since = "3.0.0",
+        note = "an implementation detail of `has_path`; use `has_path`, or \
+                `xgraph::core::Traversal::explore_into` to drive the search yourself"
+    )]
     fn dfs(
         &self,
         current: usize,
@@ -245,6 +264,7 @@ where
     ) -> Result<bool, SearchError>;
 }
 
+#[allow(deprecated)]
 impl<W, N, E> Search<W, N, E> for Graph<W, N, E>
 where
     W: Copy + Default + PartialEq,
@@ -252,55 +272,11 @@ where
     E: Clone + Default + Debug,
 {
     fn has_path(&self, start: usize, target: usize) -> Result<bool, SearchError> {
-        if !self.nodes.contains(start) {
-            return Err(SearchError::InvalidNode(start));
-        }
-        if !self.nodes.contains(target) {
-            return Err(SearchError::InvalidNode(target));
-        }
-        let mut visited = HashSet::new();
-        self.dfs(start, target, &mut visited)
+        crate::core::Traversal::has_path(self, start, target).map_err(SearchError::from)
     }
 
     fn bfs_path(&self, start: usize, target: usize) -> Result<Option<Vec<usize>>, SearchError> {
-        if !self.nodes.contains(start) {
-            return Err(SearchError::InvalidNode(start));
-        }
-        if !self.nodes.contains(target) {
-            return Err(SearchError::InvalidNode(target));
-        }
-
-        let mut visited = HashSet::new();
-        let mut queue = VecDeque::new();
-        let mut parent = HashMap::new();
-
-        queue.push_back(start);
-        visited.insert(start);
-
-        while let Some(current) = queue.pop_front() {
-            if current == target {
-                let mut path = vec![current];
-                let mut node = current;
-                while let Some(&p) = parent.get(&node) {
-                    path.push(p);
-                    node = p;
-                }
-                path.reverse();
-                return Ok(Some(path));
-            }
-
-            for &(neighbor, _, _) in &self.nodes[current].neighbors {
-                if !visited.contains(&neighbor) {
-                    if !self.nodes.contains(neighbor) {
-                        return Err(SearchError::InvalidNode(neighbor));
-                    }
-                    visited.insert(neighbor);
-                    parent.insert(neighbor, current);
-                    queue.push_back(neighbor);
-                }
-            }
-        }
-        Ok(None)
+        crate::core::Traversal::bfs_path(self, start, target).map_err(SearchError::from)
     }
 
     fn dfs(
@@ -309,182 +285,45 @@ where
         target: usize,
         visited: &mut HashSet<usize>,
     ) -> Result<bool, SearchError> {
-        if !self.nodes.contains(current) {
+        if !crate::core::GraphView::contains_node(self, current) {
             return Err(SearchError::InvalidNode(current));
         }
-        if !self.nodes.contains(target) {
+        if !crate::core::GraphView::contains_node(self, target) {
             return Err(SearchError::InvalidNode(target));
         }
-
-        // Driven by an explicit stack so that deep graphs cannot overflow the thread stack.
-        let mut stack = vec![current];
-        while let Some(node) = stack.pop() {
-            if node == target {
-                return Ok(true);
-            }
-            if !visited.insert(node) {
-                continue;
-            }
-            for &(neighbor, _, _) in &self.nodes[node].neighbors {
-                if !self.nodes.contains(neighbor) {
-                    return Err(SearchError::InvalidNode(neighbor));
-                }
-                if !visited.contains(&neighbor) {
-                    stack.push(neighbor);
-                }
-            }
-        }
-        Ok(false)
+        crate::core::Traversal::explore_into(self, current, Some(target), visited)
+            .map_err(SearchError::from)
     }
 
     fn has_node(&self, node: usize) -> Result<bool, SearchError> {
-        Ok(self.nodes.contains(node))
+        Ok(crate::core::GraphView::contains_node(self, node))
     }
 
     fn has_cycle(&self) -> Result<bool, SearchError> {
-        if self.directed {
-            let mut visited = HashSet::new();
-            let mut recursion_stack = HashSet::new();
-
-            for (node_id, _) in self.nodes.iter() {
-                if !visited.contains(&node_id)
-                    && self.has_cycle_directed(node_id, &mut visited, &mut recursion_stack)?
-                {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        } else {
-            let mut visited = HashSet::new();
-
-            for (node_id, _) in self.nodes.iter() {
-                if !visited.contains(&node_id)
-                    && self.has_cycle_undirected(node_id, None, &mut visited)?
-                {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        }
+        crate::core::Traversal::has_cycle(self).map_err(SearchError::from)
     }
 
     fn has_cycle_directed(
         &self,
         node: usize,
         visited: &mut HashSet<usize>,
-        recursion_stack: &mut HashSet<usize>,
+        _recursion_stack: &mut HashSet<usize>,
     ) -> Result<bool, SearchError> {
-        if !self.nodes.contains(node) {
-            return Err(SearchError::InvalidNode(node));
-        }
-
-        if recursion_stack.contains(&node) {
-            return Ok(true);
-        }
-        if visited.contains(&node) {
-            return Ok(false);
-        }
-
-        // Explicit stack of (node, how much of its adjacency list is consumed). A node stays
-        // in `recursion_stack` for exactly as long as its frame is on the stack, which is what
-        // makes a back edge — and therefore a cycle — recognisable.
-        let mut stack: Vec<(usize, usize)> = vec![(node, 0)];
-        visited.insert(node);
-        recursion_stack.insert(node);
-
-        while let Some(&(current, index)) = stack.last() {
-            let neighbors = &self
-                .nodes
-                .get(current)
-                .ok_or(SearchError::InvalidNode(current))?
-                .neighbors;
-
-            if index < neighbors.len() {
-                let neighbor = neighbors[index].0;
-                stack
-                    .last_mut()
-                    .expect("the frame was observed above")
-                    .1 += 1;
-
-                if !self.nodes.contains(neighbor) {
-                    return Err(SearchError::InvalidNode(neighbor));
-                }
-                if recursion_stack.contains(&neighbor) {
-                    return Ok(true);
-                }
-                if visited.insert(neighbor) {
-                    recursion_stack.insert(neighbor);
-                    stack.push((neighbor, 0));
-                }
-            } else {
-                recursion_stack.remove(&current);
-                stack.pop();
-            }
-        }
-
-        Ok(false)
+        crate::core::Traversal::has_cycle_from(self, node, visited).map_err(SearchError::from)
     }
 
     fn has_cycle_undirected(
         &self,
         node: usize,
-        parent: Option<usize>,
+        _parent: Option<usize>,
         visited: &mut HashSet<usize>,
     ) -> Result<bool, SearchError> {
-        if !self.nodes.contains(node) {
-            return Err(SearchError::InvalidNode(node));
-        }
-
-        if visited.contains(&node) {
-            return Ok(true);
-        }
-
-        // Frames carry the edge the search arrived on. Excluding that single edge — rather
-        // than every edge back to the parent node — is what makes a pair of parallel edges
-        // register as the cycle it is.
-        let mut stack: Vec<(usize, usize, Option<EdgeId>)> = vec![(node, 0, None)];
-        visited.insert(node);
-
-        while let Some(&(current, index, arrival_edge)) = stack.last() {
-            let neighbors = &self
-                .nodes
-                .get(current)
-                .ok_or(SearchError::InvalidNode(current))?
-                .neighbors;
-
-            if index < neighbors.len() {
-                let (neighbor, edge_id, _) = neighbors[index];
-                stack
-                    .last_mut()
-                    .expect("the frame was observed above")
-                    .1 += 1;
-
-                if Some(edge_id) == arrival_edge {
-                    continue;
-                }
-                // The root frame has no arrival edge, so the caller-supplied parent is what
-                // excludes the edge the search came in on.
-                if arrival_edge.is_none() && Some(neighbor) == parent {
-                    continue;
-                }
-                if !self.nodes.contains(neighbor) {
-                    return Err(SearchError::InvalidNode(neighbor));
-                }
-                if visited.contains(&neighbor) {
-                    return Ok(true);
-                }
-                visited.insert(neighbor);
-                stack.push((neighbor, 0, Some(edge_id)));
-            } else {
-                stack.pop();
-            }
-        }
-
-        Ok(false)
+        crate::core::Traversal::has_cycle_from(self, node, visited).map_err(SearchError::from)
     }
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::*;
 

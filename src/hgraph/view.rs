@@ -3,6 +3,7 @@
 //! The heterogeneous graph groups its adjacency by neighbour — `(NodeId, Vec<(EdgeId, W)>)`
 //! — while the view is a flat sequence of links, so the iterator below walks both levels.
 
+use crate::core::filter::EdgeFiltered;
 use crate::core::view::{EdgeId, GraphView, Link, NodeId};
 use crate::hgraph::h_edge::EdgeType;
 use crate::hgraph::h_graph::HeterogeneousGraph;
@@ -96,6 +97,78 @@ where
 
     fn edge_endpoints(&self, edge: EdgeId) -> Option<(NodeId, NodeId)> {
         self.edges.get(edge).map(|e| (e.from, e.to))
+    }
+}
+
+/// Convenience constructors for restricted views of a heterogeneous graph.
+impl<W, N, E> HeterogeneousGraph<W, N, E>
+where
+    W: Copy + PartialEq + Debug,
+    N: NodeType,
+    E: EdgeType,
+{
+    /// The kind of an edge, as reported by its data's [`EdgeType::as_string`].
+    pub fn edge_kind(&self, edge: EdgeId) -> Option<String> {
+        self.edges.get(edge).map(|e| e.data.as_string())
+    }
+
+    /// A view restricted to edges whose kind appears in `kinds`.
+    ///
+    /// Every algorithm in [`core`](crate::core) applies to the result unchanged, which is
+    /// what removes the need for a `*_by_types` twin of each method.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use xgraph::core::Traversal;
+    /// use xgraph::hgraph::h_edge::EdgeType;
+    /// use xgraph::hgraph::h_node::NodeType;
+    /// use xgraph::hgraph::HeterogeneousGraph;
+    ///
+    /// #[derive(Clone, Eq, PartialEq, Hash, Debug)]
+    /// struct City(String);
+    /// impl NodeType for City {
+    ///     fn as_string(&self) -> String { self.0.clone() }
+    /// }
+    /// #[derive(Clone, Debug, Default)]
+    /// struct Route(String);
+    /// impl EdgeType for Route {
+    ///     fn as_string(&self) -> String { self.0.clone() }
+    /// }
+    ///
+    /// let mut graph = HeterogeneousGraph::<f64, City, Route>::new(false);
+    /// let a = graph.add_node(City("A".into()));
+    /// let b = graph.add_node(City("B".into()));
+    /// let c = graph.add_node(City("C".into()));
+    /// graph.add_edge(a, b, 1.0, Route("rail".into())).unwrap();
+    /// graph.add_edge(b, c, 1.0, Route("road".into())).unwrap();
+    ///
+    /// assert!(graph.has_path(a, c).unwrap());
+    /// assert!(!graph.of_edge_kinds(&["rail"]).has_path(a, c).unwrap());
+    /// ```
+    pub fn of_edge_kinds<'a>(
+        &'a self,
+        kinds: &'a [&'a str],
+    ) -> EdgeFiltered<&'a Self, impl Fn(EdgeId) -> bool + 'a> {
+        EdgeFiltered::new(self, move |edge| {
+            self.edge_kind(edge)
+                .is_some_and(|kind| kinds.contains(&kind.as_str()))
+        })
+    }
+
+    /// A view restricted to the edges `predicate` accepts.
+    ///
+    /// The predicate sees the whole edge, so it can filter on weight, data or attributes,
+    /// not only on the edge's kind.
+    pub fn filter_edges<'a, F>(
+        &'a self,
+        predicate: F,
+    ) -> EdgeFiltered<&'a Self, impl Fn(EdgeId) -> bool + 'a>
+    where
+        F: Fn(&crate::hgraph::h_edge::HEdge<W, E>) -> bool + 'a,
+    {
+        EdgeFiltered::new(self, move |edge| {
+            self.edges.get(edge).is_some_and(&predicate)
+        })
     }
 }
 

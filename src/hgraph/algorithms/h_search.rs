@@ -20,7 +20,7 @@
 #[cfg(feature = "hgraph")]
 use crate::hgraph::h_graph::HeterogeneousGraph;
 #[cfg(feature = "hgraph")]
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::HashSet;
 #[cfg(feature = "hgraph")]
 use std::fmt::Debug;
 #[cfg(feature = "hgraph")]
@@ -53,6 +53,15 @@ impl std::fmt::Display for SearchError {
 #[cfg(feature = "hgraph")]
 impl std::error::Error for SearchError {}
 
+#[cfg(feature = "hgraph")]
+impl From<crate::core::TraversalError> for SearchError {
+    fn from(error: crate::core::TraversalError) -> Self {
+        match error {
+            crate::core::TraversalError::InvalidNode(id) => SearchError::InvalidNodeReference(id),
+        }
+    }
+}
+
 /// Result type alias for search operations.
 ///
 /// Wraps the result of search methods, enabling error handling without panicking.
@@ -65,6 +74,11 @@ pub type Result<T> = std::result::Result<T, SearchError>;
 /// Defines methods for path finding, cycle detection, and node existence checks, with support
 /// for edge type filtering. All methods that may fail due to invalid input return a `Result`
 /// to handle errors gracefully.
+#[deprecated(
+    since = "3.0.0",
+    note = "superseded by `xgraph::core::Traversal`; the `*_by_types` variants become \
+            `graph.of_edge_kinds(&[..])` followed by the ordinary method"
+)]
 pub trait HeteroSearch<W, N, E>
 where
     W: Copy + Default + PartialEq + Debug,
@@ -267,6 +281,8 @@ where
 }
 
 #[cfg(feature = "hgraph")]
+#[cfg(feature = "hgraph")]
+#[allow(deprecated)]
 impl<W, N, E> HeteroSearch<W, N, E> for HeterogeneousGraph<W, N, E>
 where
     W: Copy + Default + PartialEq + Debug,
@@ -274,51 +290,16 @@ where
     E: Clone + Default + Debug + crate::hgraph::h_edge::EdgeType,
 {
     fn has_path(&self, start: usize, target: usize) -> bool {
-        let mut visited = HashSet::new();
-        self.dfs(start, target, &mut visited)
+        crate::core::Traversal::has_path(self, start, target).unwrap_or(false)
     }
 
     fn has_path_by_types(&self, start: usize, target: usize, edge_types: &[&str]) -> bool {
-        let mut visited = HashSet::new();
-        self.dfs_by_types(start, target, &mut visited, edge_types)
+        crate::core::Traversal::has_path(&self.of_edge_kinds(edge_types), start, target)
+            .unwrap_or(false)
     }
 
     fn bfs_path(&self, start: usize, target: usize) -> Result<Option<Vec<usize>>> {
-        if !self.has_node(start) {
-            return Err(SearchError::InvalidNodeReference(start));
-        }
-        if !self.has_node(target) {
-            return Err(SearchError::InvalidNodeReference(target));
-        }
-
-        let mut visited = HashSet::new();
-        let mut queue = VecDeque::new();
-        let mut parent = HashMap::new();
-
-        queue.push_back(start);
-        visited.insert(start);
-
-        while let Some(current) = queue.pop_front() {
-            if current == target {
-                let mut path = vec![current];
-                let mut node = current;
-                while let Some(&p) = parent.get(&node) {
-                    path.push(p);
-                    node = p;
-                }
-                path.reverse();
-                return Ok(Some(path));
-            }
-
-            for &(neighbor, ref _edges) in &self.nodes[current].neighbors {
-                if !visited.contains(&neighbor) && self.has_node(neighbor) {
-                    visited.insert(neighbor);
-                    parent.insert(neighbor, current);
-                    queue.push_back(neighbor);
-                }
-            }
-        }
-        Ok(None)
+        crate::core::Traversal::bfs_path(self, start, target).map_err(SearchError::from)
     }
 
     fn bfs_path_by_types(
@@ -327,68 +308,13 @@ where
         target: usize,
         edge_types: &[&str],
     ) -> Result<Option<Vec<usize>>> {
-        if !self.has_node(start) {
-            return Err(SearchError::InvalidNodeReference(start));
-        }
-        if !self.has_node(target) {
-            return Err(SearchError::InvalidNodeReference(target));
-        }
-
-        let mut visited = HashSet::new();
-        let mut queue = VecDeque::new();
-        let mut parent = HashMap::new();
-
-        queue.push_back(start);
-        visited.insert(start);
-
-        while let Some(current) = queue.pop_front() {
-            if current == target {
-                let mut path = vec![current];
-                let mut node = current;
-                while let Some(&p) = parent.get(&node) {
-                    path.push(p);
-                    node = p;
-                }
-                path.reverse();
-                return Ok(Some(path));
-            }
-
-            for &(neighbor, ref edges) in &self.nodes[current].neighbors {
-                if edges.iter().any(|&(edge_id, _)| {
-                    let edge = self.edges.get(edge_id).expect("Edge should exist");
-                    edge_types.contains(&edge.data.as_string().as_str())
-                }) && !visited.contains(&neighbor)
-                    && self.has_node(neighbor)
-                {
-                    visited.insert(neighbor);
-                    parent.insert(neighbor, current);
-                    queue.push_back(neighbor);
-                }
-            }
-        }
-        Ok(None)
+        crate::core::Traversal::bfs_path(&self.of_edge_kinds(edge_types), start, target)
+            .map_err(SearchError::from)
     }
 
     fn dfs(&self, current: usize, target: usize, visited: &mut HashSet<usize>) -> bool {
-        if current == target {
-            return true;
-        }
-
-        if !self.has_node(current) || !self.has_node(target) {
-            return false;
-        }
-
-        visited.insert(current);
-
-        for &(neighbor, ref _edges) in &self.nodes[current].neighbors {
-            if !visited.contains(&neighbor)
-                && self.has_node(neighbor)
-                && self.dfs(neighbor, target, visited)
-            {
-                return true;
-            }
-        }
-        false
+        crate::core::Traversal::explore_into(self, current, Some(target), visited)
+            .unwrap_or(false)
     }
 
     fn dfs_by_types(
@@ -398,226 +324,71 @@ where
         visited: &mut HashSet<usize>,
         edge_types: &[&str],
     ) -> bool {
-        if current == target {
-            return true;
-        }
-
-        if !self.has_node(current) || !self.has_node(target) {
-            return false;
-        }
-
-        visited.insert(current);
-
-        for &(neighbor, ref edges) in &self.nodes[current].neighbors {
-            if edges.iter().any(|&(edge_id, _)| {
-                let edge = self.edges.get(edge_id).expect("Edge should exist");
-                edge_types.contains(&edge.data.as_string().as_str())
-            }) && !visited.contains(&neighbor)
-                && self.has_node(neighbor)
-                && self.dfs_by_types(neighbor, target, visited, edge_types)
-            {
-                return true;
-            }
-        }
-        false
+        crate::core::Traversal::explore_into(
+            &self.of_edge_kinds(edge_types),
+            current,
+            Some(target),
+            visited,
+        )
+        .unwrap_or(false)
     }
 
     fn has_node(&self, node: usize) -> bool {
-        self.nodes.get(node).is_some()
+        crate::core::GraphView::contains_node(self, node)
     }
 
     fn has_cycle(&self) -> bool {
-        if self.directed {
-            let mut visited = HashSet::new();
-            let mut recursion_stack = HashSet::new();
-
-            for (node_id, _) in self.nodes.iter() {
-                if !visited.contains(&node_id)
-                    && self.has_cycle_directed(node_id, &mut visited, &mut recursion_stack)
-                {
-                    return true;
-                }
-            }
-            false
-        } else {
-            let mut visited = HashSet::new();
-
-            for (node_id, _) in self.nodes.iter() {
-                if !visited.contains(&node_id)
-                    && self.has_cycle_undirected(node_id, None, &mut visited)
-                {
-                    return true;
-                }
-            }
-            false
-        }
+        crate::core::Traversal::has_cycle(self).unwrap_or(false)
     }
 
     fn has_cycle_by_types(&self, edge_types: &[&str]) -> bool {
-        if self.directed {
-            let mut visited = HashSet::new();
-            let mut recursion_stack = HashSet::new();
-
-            for (node_id, _) in self.nodes.iter() {
-                if !visited.contains(&node_id)
-                    && self.has_cycle_directed_by_types(
-                        node_id,
-                        &mut visited,
-                        &mut recursion_stack,
-                        edge_types,
-                    )
-                {
-                    return true;
-                }
-            }
-            false
-        } else {
-            let mut visited = HashSet::new();
-
-            for (node_id, _) in self.nodes.iter() {
-                if !visited.contains(&node_id)
-                    && self.has_cycle_undirected_by_types(node_id, None, &mut visited, edge_types)
-                {
-                    return true;
-                }
-            }
-            false
-        }
+        crate::core::Traversal::has_cycle(&self.of_edge_kinds(edge_types)).unwrap_or(false)
     }
 
     fn has_cycle_directed(
         &self,
         node: usize,
         visited: &mut HashSet<usize>,
-        recursion_stack: &mut HashSet<usize>,
+        _recursion_stack: &mut HashSet<usize>,
     ) -> bool {
-        if recursion_stack.contains(&node) {
-            return true;
-        }
-
-        if visited.contains(&node) {
-            return false;
-        }
-
-        visited.insert(node);
-        recursion_stack.insert(node);
-
-        if let Some(neighbors) = self.nodes.get(node).map(|n| &n.neighbors) {
-            for &(neighbor, ref _edges) in neighbors {
-                if self.has_cycle_directed(neighbor, visited, recursion_stack) {
-                    return true;
-                }
-            }
-        }
-
-        recursion_stack.remove(&node);
-        false
+        crate::core::Traversal::has_cycle_from(self, node, visited).unwrap_or(false)
     }
 
     fn has_cycle_directed_by_types(
         &self,
         node: usize,
         visited: &mut HashSet<usize>,
-        recursion_stack: &mut HashSet<usize>,
+        _recursion_stack: &mut HashSet<usize>,
         edge_types: &[&str],
     ) -> bool {
-        if recursion_stack.contains(&node) {
-            return true;
-        }
-
-        if visited.contains(&node) {
-            return false;
-        }
-
-        visited.insert(node);
-        recursion_stack.insert(node);
-
-        if let Some(neighbors) = self.nodes.get(node).map(|n| &n.neighbors) {
-            for &(neighbor, ref edges) in neighbors {
-                if edges.iter().any(|&(edge_id, _)| {
-                    let edge = self.edges.get(edge_id).expect("Edge should exist");
-                    edge_types.contains(&edge.data.as_string().as_str())
-                }) && self.has_cycle_directed_by_types(
-                    neighbor,
-                    visited,
-                    recursion_stack,
-                    edge_types,
-                ) {
-                    return true;
-                }
-            }
-        }
-
-        recursion_stack.remove(&node);
-        false
+        crate::core::Traversal::has_cycle_from(&self.of_edge_kinds(edge_types), node, visited)
+            .unwrap_or(false)
     }
 
     fn has_cycle_undirected(
         &self,
         node: usize,
-        parent: Option<usize>,
+        _parent: Option<usize>,
         visited: &mut HashSet<usize>,
     ) -> bool {
-        if visited.contains(&node) {
-            return true;
-        }
-
-        visited.insert(node);
-
-        if let Some(neighbors) = self.nodes.get(node).map(|n| &n.neighbors) {
-            for &(neighbor, ref _edges) in neighbors {
-                if Some(neighbor) == parent {
-                    continue;
-                }
-
-                if self.has_cycle_undirected(neighbor, Some(node), visited) {
-                    return true;
-                }
-            }
-        }
-
-        false
+        crate::core::Traversal::has_cycle_from(self, node, visited).unwrap_or(false)
     }
 
     fn has_cycle_undirected_by_types(
         &self,
         node: usize,
-        parent: Option<usize>,
+        _parent: Option<usize>,
         visited: &mut HashSet<usize>,
         edge_types: &[&str],
     ) -> bool {
-        if visited.contains(&node) {
-            return true;
-        }
-
-        visited.insert(node);
-
-        if let Some(neighbors) = self.nodes.get(node).map(|n| &n.neighbors) {
-            for &(neighbor, ref edges) in neighbors {
-                if Some(neighbor) == parent {
-                    continue;
-                }
-
-                if edges.iter().any(|&(edge_id, _)| {
-                    let edge = self.edges.get(edge_id).expect("Edge should exist");
-                    edge_types.contains(&edge.data.as_string().as_str())
-                }) && self.has_cycle_undirected_by_types(
-                    neighbor,
-                    Some(node),
-                    visited,
-                    edge_types,
-                ) {
-                    return true;
-                }
-            }
-        }
-
-        false
+        crate::core::Traversal::has_cycle_from(&self.of_edge_kinds(edge_types), node, visited)
+            .unwrap_or(false)
     }
 }
 
 #[cfg(test)]
 #[cfg(feature = "hgraph")]
+#[allow(deprecated)]
 mod tests {
     use super::*;
     use crate::hgraph::h_edge::EdgeType;

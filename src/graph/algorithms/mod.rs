@@ -10,6 +10,7 @@ pub use bridges::Bridges;
 pub use centrality::Centrality;
 pub use connectivity::Connectivity;
 pub use leiden_clustering::CommunityDetection;
+#[allow(deprecated)]
 pub use search::Search;
 pub use shortest_path::ShortestPath;
 pub use wiedemann_ford::DominatingSetFinder;

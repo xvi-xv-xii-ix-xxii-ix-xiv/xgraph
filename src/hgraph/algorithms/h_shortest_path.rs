@@ -14,7 +14,7 @@
 //! features = ["hgraph"]
 //! ```
 
-use crate::h_search::HeteroSearch;
+use crate::core::GraphView;
 #[cfg(feature = "hgraph")]
 use crate::hgraph::h_graph::HeterogeneousGraph;
 #[cfg(feature = "hgraph")]
@@ -181,7 +181,7 @@ where
     E: Clone + Default + Debug + crate::hgraph::h_edge::EdgeType,
 {
     fn dijkstra(&self, start: usize) -> Result<(HashMap<usize, W>, HashMap<usize, usize>)> {
-        if !self.has_node(start) {
+        if !self.contains_node(start) {
             return Err(ShortestPathError::InvalidNodeReference(start));
         }
 
@@ -213,7 +213,7 @@ where
 
                 if let Some(min_weight) = min_weight {
                     let next_cost = cost + min_weight;
-                    if self.has_node(neighbor) {
+                    if self.contains_node(neighbor) {
                         match distances.entry(neighbor) {
                             std::collections::hash_map::Entry::Occupied(mut entry) => {
                                 if next_cost.partial_cmp(entry.get()) == Some(Ordering::Less) {
@@ -247,7 +247,7 @@ where
         start: usize,
         edge_types: &[&str],
     ) -> Result<(HashMap<usize, W>, HashMap<usize, usize>)> {
-        if !self.has_node(start) {
+        if !self.contains_node(start) {
             return Err(ShortestPathError::InvalidNodeReference(start));
         }
 
@@ -283,7 +283,7 @@ where
 
                 if let Some(min_weight) = min_weight {
                     let next_cost = cost + min_weight;
-                    if self.has_node(neighbor) {
+                    if self.contains_node(neighbor) {
                         match distances.entry(neighbor) {
                             std::collections::hash_map::Entry::Occupied(mut entry) => {
                                 if next_cost.partial_cmp(entry.get()) == Some(Ordering::Less) {
@@ -313,10 +313,10 @@ where
     }
 
     fn dijkstra_path(&self, start: usize, end: usize) -> Result<Option<Vec<usize>>> {
-        if !self.has_node(start) {
+        if !self.contains_node(start) {
             return Err(ShortestPathError::InvalidNodeReference(start));
         }
-        if !self.has_node(end) {
+        if !self.contains_node(end) {
             return Err(ShortestPathError::InvalidNodeReference(end));
         }
 
@@ -349,10 +349,10 @@ where
         end: usize,
         edge_types: &[&str],
     ) -> Result<Option<Vec<usize>>> {
-        if !self.has_node(start) {
+        if !self.contains_node(start) {
             return Err(ShortestPathError::InvalidNodeReference(start));
         }
-        if !self.has_node(end) {
+        if !self.contains_node(end) {
             return Err(ShortestPathError::InvalidNodeReference(end));
         }
 

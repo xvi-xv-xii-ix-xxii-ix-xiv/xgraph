@@ -40,7 +40,7 @@ use xgraph::graph::algorithms::leiden_clustering::{CommunityConfig, CommunityDet
 use xgraph::graph::algorithms::wiedemann_ford::DominatingSetFinder;
 use xgraph::graph::conversion::GraphConversion;
 use xgraph::graph::CsvIO;
-use xgraph::search::Search;
+use xgraph::core::Traversal;
 use xgraph::Graph;
 
 /// Type alias for edge weights used throughout the graph analysis.
@@ -65,7 +65,7 @@ pub enum GraphAnalysisError {
     /// Indicates a failure in community detection.
     CommunityDetectionError(xgraph::graph::algorithms::leiden_clustering::CommunityDetectionError),
     /// Indicates a failure in search operations (e.g., path finding).
-    SearchError(xgraph::search::SearchError),
+    SearchError(xgraph::core::TraversalError),
     /// Indicates a failure in graph conversion (e.g., during IO operations).
     ConversionError(xgraph::graph::conversion::graph_conversion::GraphConversionError),
     /// Indicates a failure in dominating set computation.

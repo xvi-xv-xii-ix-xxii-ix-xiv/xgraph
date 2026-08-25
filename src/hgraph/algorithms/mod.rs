@@ -10,6 +10,7 @@ pub use h_bridges::HeteroBridges;
 pub use h_centrality::HeteroCentrality;
 pub use h_connectivity::HeteroConnectivity;
 pub use h_leiden_clustering::HeteroCommunityDetection;
+#[allow(deprecated)]
 pub use h_search::HeteroSearch;
 pub use h_shortest_path::HeteroShortestPath;
 pub use h_wiedemann_ford::HeteroDominatingSetFinder;

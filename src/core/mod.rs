@@ -11,8 +11,10 @@
 //! CSV adapters, or the `graph`/`hgraph` cargo features. The concrete types depend on
 //! `core` by implementing [`GraphView`], never the other way round.
 
+pub mod algo;
 pub mod filter;
 pub mod view;
 
+pub use algo::{Traversal, TraversalError};
 pub use filter::{EdgeFiltered, NodeFiltered};
 pub use view::{EdgeId, GraphView, Link, NodeId};

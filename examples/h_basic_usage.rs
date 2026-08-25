@@ -22,7 +22,7 @@ use xgraph::hgraph::algorithms::h_connectivity::HeteroConnectivity;
 #[cfg(feature = "hgraph")]
 use xgraph::hgraph::algorithms::h_leiden_clustering::{CommunityConfig, HeteroCommunityDetection};
 #[cfg(feature = "hgraph")]
-use xgraph::hgraph::algorithms::h_search::HeteroSearch;
+use xgraph::core::Traversal;
 #[cfg(feature = "hgraph")]
 use xgraph::hgraph::algorithms::h_shortest_path::HeteroShortestPath;
 #[cfg(feature = "hgraph")]
@@ -396,7 +396,16 @@ fn print_connectivity(graph: &mut HeterogeneousGraph<WeightType, City, Route>, n
     if node_count >= 6 {
         println!(
             "  Path from Hedeby (0) to Trondheim (6) exists: {}",
-            graph.has_path(0, 6)
+            graph.has_path(0, 6).unwrap_or(false)
+        );
+        // The same traversal restricted to one kind of route, with no second algorithm
+        // behind it: the view is filtered, not the code.
+        println!(
+            "  Path from Hedeby (0) to Trondheim (6) by sea only: {}",
+            graph
+                .of_edge_kinds(&["sea"])
+                .has_path(0, 6)
+                .unwrap_or(false)
         );
         match graph.bfs_path(0, 6) {
             Ok(Some(path)) => println!("  BFS path Hedeby->Trondheim: {:?}", path),
