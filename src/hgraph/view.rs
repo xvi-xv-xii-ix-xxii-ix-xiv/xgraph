@@ -222,7 +222,10 @@ mod tests {
         let ferry = graph.add_edge(a, c, 3.0, Route("ferry".into())).unwrap();
 
         // Two parallel edges to `b` plus one to `c`, as three separate links.
-        let mut seen: Vec<_> = graph.links(a).map(|link| (link.target, link.edge)).collect();
+        let mut seen: Vec<_> = graph
+            .links(a)
+            .map(|link| (link.target, link.edge))
+            .collect();
         seen.sort_unstable();
         assert_eq!(seen, vec![(b, rail), (b, road), (c, ferry)]);
         assert_eq!(graph.degree(a), 3);

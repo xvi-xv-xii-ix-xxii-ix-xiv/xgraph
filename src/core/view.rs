@@ -48,6 +48,7 @@ impl<W> Link<W> {
 ///
 /// # Examples
 /// ```rust
+/// # #[cfg(feature = "graph")] {
 /// use xgraph::core::GraphView;
 /// use xgraph::graph::Graph;
 ///
@@ -58,6 +59,7 @@ impl<W> Link<W> {
 ///
 /// assert_eq!(graph.node_count(), 2);
 /// assert_eq!(graph.links(a).next().unwrap().target, b);
+/// # }
 /// ```
 pub trait GraphView {
     /// The type edge weights are expressed in.

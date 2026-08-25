@@ -272,10 +272,16 @@ where
         // normalisation counts only the nodes that remain. Composing a node filter on top
         // of the edge filter says exactly that, with no algorithm of its own.
         let by_kind = self.of_edge_kinds(edge_types);
-        let connected: std::collections::HashSet<usize> = crate::core::GraphView::node_ids(&by_kind)
-            .filter(|&node| crate::core::GraphView::links(&by_kind, node).next().is_some())
-            .collect();
-        let induced = crate::core::NodeFiltered::new(&by_kind, move |node| connected.contains(&node));
+        let connected: std::collections::HashSet<usize> =
+            crate::core::GraphView::node_ids(&by_kind)
+                .filter(|&node| {
+                    crate::core::GraphView::links(&by_kind, node)
+                        .next()
+                        .is_some()
+                })
+                .collect();
+        let induced =
+            crate::core::NodeFiltered::new(&by_kind, move |node| connected.contains(&node));
 
         crate::core::Centrality::betweenness_centrality(&induced).map_err(CentralityError::from)
     }

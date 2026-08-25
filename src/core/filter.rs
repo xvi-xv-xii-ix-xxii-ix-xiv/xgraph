@@ -13,6 +13,7 @@ use crate::core::view::{EdgeId, GraphView, Link, NodeId};
 ///
 /// # Examples
 /// ```rust
+/// # #[cfg(feature = "graph")] {
 /// use xgraph::core::{EdgeFiltered, GraphView};
 /// use xgraph::graph::Graph;
 ///
@@ -26,6 +27,7 @@ use crate::core::view::{EdgeId, GraphView, Link, NodeId};
 /// let rail_only = EdgeFiltered::new(&graph, |edge| edge == rail);
 /// assert_eq!(rail_only.links(a).count(), 1);
 /// assert_eq!(rail_only.edge_count(), 1);
+/// # }
 /// ```
 #[derive(Debug, Clone, Copy)]
 pub struct EdgeFiltered<G, F> {
@@ -135,6 +137,7 @@ where
 ///
 /// # Examples
 /// ```rust
+/// # #[cfg(feature = "graph")] {
 /// use xgraph::core::{GraphView, NodeFiltered};
 /// use xgraph::graph::Graph;
 ///
@@ -148,6 +151,7 @@ where
 /// let without_b = NodeFiltered::new(&graph, move |node| node != b);
 /// assert_eq!(without_b.node_count(), 2);
 /// assert_eq!(without_b.links(a).count(), 0);
+/// # }
 /// ```
 #[derive(Debug, Clone, Copy)]
 pub struct NodeFiltered<G, F> {

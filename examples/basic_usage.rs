@@ -36,11 +36,11 @@ use std::collections::HashMap;
 use xgraph::core::Bridges;
 use xgraph::core::Centrality;
 use xgraph::core::Connectivity;
-use xgraph::core::{CommunityConfig, CommunityDetection};
 use xgraph::core::DominatingSet;
+use xgraph::core::Traversal;
+use xgraph::core::{CommunityConfig, CommunityDetection};
 use xgraph::graph::conversion::GraphConversion;
 use xgraph::graph::CsvIO;
-use xgraph::core::Traversal;
 use xgraph::Graph;
 
 /// Type alias for edge weights used throughout the graph analysis.
@@ -106,12 +106,10 @@ fn print_graph_details(graph: &Graph<WeightType, (), ()>) {
 /// - `Err(GraphAnalysisError)`: If conversion, saving, or loading the graph fails.
 fn demonstrate_io(graph: &mut Graph<WeightType, (), ()>) -> Result<(), GraphAnalysisError> {
     println!("\n================== IO and Format Demonstration ==================");
-    let string_graph = graph
-        .to_string_graph()?;
+    let string_graph = graph.to_string_graph()?;
 
     println!("\n[Saving to CSV]");
-    string_graph
-        .save_to_csv("nodes.csv", "edges.csv")?;
+    string_graph.save_to_csv("nodes.csv", "edges.csv")?;
     println!("Graph saved to nodes.csv and edges.csv");
 
     println!("\n[Loading from CSV]");
@@ -187,11 +185,9 @@ fn print_connectivity(
 ) -> Result<(), GraphAnalysisError> {
     println!("\n[Connectivity and Paths]");
     if node_count >= 6 {
-        let has_path = graph
-            .has_path(0, 5)?;
+        let has_path = graph.has_path(0, 5)?;
         println!("Path from 0 to 5 exists: {}", has_path);
-        let bfs_path = graph
-            .bfs_path(0, 5)?;
+        let bfs_path = graph.bfs_path(0, 5)?;
         println!("Shortest path 0->5: {:?}", bfs_path);
     } else {
         println!("Not enough nodes for path example (need at least 6)");
@@ -219,8 +215,7 @@ fn print_centrality(graph: &mut Graph<WeightType, (), ()>) -> Result<(), GraphAn
 
     // Unifying the two implementations brought the iterative measures, previously only
     // available on the heterogeneous graph, to this one as well.
-    let rank = graph
-        .pagerank(0.85, 100, 1e-9)?;
+    let rank = graph.pagerank(0.85, 100, 1e-9)?;
     println!("PageRank:");
     rank.iter()
         .for_each(|(node, val)| println!("  Node {}: {:.4}", node, val));
@@ -302,8 +297,7 @@ fn print_attributes(graph: &mut Graph<WeightType, (), ()>) {
 /// - `Err(GraphAnalysisError)`: If bridge detection fails.
 fn print_bridges(graph: &mut Graph<WeightType, (), ()>) -> Result<(), GraphAnalysisError> {
     println!("\n[Bridges]");
-    let bridges = graph
-        .bridges()?;
+    let bridges = graph.bridges()?;
     println!("Bridges (critical edges): {:?}", bridges);
     Ok(())
 }
@@ -326,18 +320,15 @@ fn print_connected_components(
 
     let components = if xgraph::core::GraphView::is_directed(graph) {
         println!("Strongly connected components:");
-        let scc = graph
-            .strongly_connected_components()?;
+        let scc = graph.strongly_connected_components()?;
         println!("  Count: {}", scc.len());
 
         println!("Weakly connected components:");
-        let wcc = graph
-            .weakly_connected_components()?;
+        let wcc = graph.weakly_connected_components()?;
         println!("  Count: {}", wcc.len());
         wcc
     } else {
-        graph
-            .connected_components()?
+        graph.connected_components()?
     };
 
     components
@@ -345,18 +336,15 @@ fn print_connected_components(
         .enumerate()
         .for_each(|(i, c)| println!("  Component {}: {} nodes", i, c.len()));
 
-    let is_connected = graph
-        .is_connected()?;
+    let is_connected = graph.is_connected()?;
     println!("Overall connectivity: {}", is_connected);
 
     println!("\nAdditional checks:");
-    let is_weakly = graph
-        .is_weakly_connected()?;
+    let is_weakly = graph.is_weakly_connected()?;
     println!("Weakly connected: {}", is_weakly);
 
     if xgraph::core::GraphView::is_directed(graph) {
-        let is_strongly = graph
-            .is_strongly_connected()?;
+        let is_strongly = graph.is_strongly_connected()?;
         println!("Strongly connected: {}", is_strongly);
     }
     Ok(())
@@ -410,8 +398,7 @@ fn calculate_density(nodes: usize, edges: usize, directed: bool) -> f64 {
 /// - `Ok(())`: On successful computation and display of the dominating set.
 /// - `Err(GraphAnalysisError)`: If dominating set computation fails.
 fn print_wiedemann_ford(graph: &mut Graph<WeightType, (), ()>) -> Result<(), GraphAnalysisError> {
-    let dominating_set = graph
-        .dominating_set()?;
+    let dominating_set = graph.dominating_set()?;
     println!("\n[Wiedemann-Ford: Dominating Set]");
     println!("Dominating set: {:?}", dominating_set);
     Ok(())
@@ -447,8 +434,7 @@ fn perform_clustering(graph: &Graph<WeightType, (), ()>) -> Result<(), GraphAnal
                 min_community_size: 2,
             };
 
-            let communities_det = graph
-                .detect_communities_with_config(config_det.clone())?;
+            let communities_det = graph.detect_communities_with_config(config_det.clone())?;
             println!("\nExperiment #{}-{} (Deterministic)", i + 1, j + 1);
             println!(
                 "Parameters: γ = {:.1}, resolution = {:.1}",
@@ -474,8 +460,7 @@ fn perform_clustering(graph: &Graph<WeightType, (), ()>) -> Result<(), GraphAnal
                 ..config_det
             };
 
-            let communities_non_det = graph
-                .detect_communities_with_config(config_non_det)?;
+            let communities_non_det = graph.detect_communities_with_config(config_non_det)?;
             println!(
                 "\nExperiment #{}-{} (Non-Deterministic with seed {})",
                 i + 1,

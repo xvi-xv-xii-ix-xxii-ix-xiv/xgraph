@@ -48,12 +48,17 @@ pub trait DominatingSet: GraphView {
         Ok(dominating)
     }
 
-    /// Checks that every node is in `candidate` or adjacent to a member of it.
+    /// Checks that every node is in `candidate` or is reached by an edge out of it.
+    ///
+    /// The direction matters: a node is dominated when a member of the set has an edge
+    /// *to* it, not when it has an edge to a member. The two coincide on an undirected
+    /// graph, which is why checking the wrong one went unnoticed there.
     fn is_dominating_set(&self, candidate: &HashSet<NodeId>) -> bool {
-        self.node_ids().all(|node| {
-            candidate.contains(&node)
-                || self.links(node).any(|link| candidate.contains(&link.target))
-        })
+        let mut covered: HashSet<NodeId> = candidate.clone();
+        for &node in candidate {
+            covered.extend(self.links(node).map(|link| link.target));
+        }
+        self.node_ids().all(|node| covered.contains(&node))
     }
 }
 

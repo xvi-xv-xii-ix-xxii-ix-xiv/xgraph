@@ -309,7 +309,9 @@ mod tests {
         let mut graph = Graph::<f64, usize, String>::new(false);
         let nodes: Vec<_> = (0..200_000).map(|i| graph.add_node(i)).collect();
         for pair in nodes.windows(2) {
-            graph.add_edge(pair[0], pair[1], 1.0, String::new()).unwrap();
+            graph
+                .add_edge(pair[0], pair[1], 1.0, String::new())
+                .unwrap();
         }
 
         // Every edge of a path graph is a bridge.

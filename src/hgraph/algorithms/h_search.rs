@@ -300,8 +300,7 @@ where
     }
 
     fn dfs(&self, current: usize, target: usize, visited: &mut HashSet<usize>) -> bool {
-        crate::core::Traversal::explore_into(self, current, Some(target), visited)
-            .unwrap_or(false)
+        crate::core::Traversal::explore_into(self, current, Some(target), visited).unwrap_or(false)
     }
 
     fn dfs_by_types(

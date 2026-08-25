@@ -15,20 +15,32 @@
 //! ```rust
 //! use xgraph::graph::graph::Graph;
 //! use xgraph::graph::io::csv_io::CsvIO;
+//! # let dir = std::env::temp_dir().join("xgraph-doc-1-2214");
+//! # std::fs::create_dir_all(&dir).unwrap();
+//! # let nodes_path = dir.join("nodes.csv").to_string_lossy().into_owned();
+//! # let edges_path = dir.join("edges.csv").to_string_lossy().into_owned();
 //!
 //! let mut graph: Graph<u32, String, String> = Graph::new(false);
 //! let n1 = graph.add_node("A".to_string());
 //! let n2 = graph.add_node("B".to_string());
 //! graph.add_edge(n1, n2, 1, "edge".to_string()).unwrap();
-//! graph.save_to_csv("nodes.csv", "edges.csv").unwrap();
+//! graph.save_to_csv(&nodes_path, &edges_path).unwrap();
 //! ```
 //!
 //! Loading a graph from CSV:
 //! ```rust
 //! use xgraph::graph::graph::Graph;
 //! use xgraph::graph::io::csv_io::CsvIO;
+//! # let dir = std::env::temp_dir().join("xgraph-doc-2-2214");
+//! # std::fs::create_dir_all(&dir).unwrap();
+//! # let nodes_path = dir.join("nodes.csv").to_string_lossy().into_owned();
+//! # let edges_path = dir.join("edges.csv").to_string_lossy().into_owned();
+//! # {
+//! #     std::fs::write(&nodes_path, "node_id,data\n0,A\n1,B\n").unwrap();
+//! #     std::fs::write(&edges_path, "from,to,weight,data\n0,1,1,edge\n").unwrap();
+//! # }
 //!
-//! let graph = Graph::<u32, String, String>::load_from_csv("nodes.csv", "edges.csv", false).unwrap();
+//! let graph = Graph::<u32, String, String>::load_from_csv(&nodes_path, &edges_path, false).unwrap();
 //! assert_eq!(graph.nodes.len(), 2);
 //! ```
 
@@ -36,7 +48,7 @@ use crate::graph::graph::Graph;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::hash::Hash;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufReader, Read, Write};
 
 /// Trait for CSV input/output operations on graphs.
 ///
@@ -75,13 +87,17 @@ pub trait CsvIO<W, N, E> {
     /// ```rust
     /// use xgraph::graph::graph::Graph;
     /// use xgraph::graph::io::csv_io::CsvIO;
+    /// # let dir = std::env::temp_dir().join("xgraph-doc-3-2214");
+    /// # std::fs::create_dir_all(&dir).unwrap();
+    /// # let nodes_path = dir.join("nodes.csv").to_string_lossy().into_owned();
+    /// # let edges_path = dir.join("edges.csv").to_string_lossy().into_owned();
     ///
     /// let mut graph: Graph<u32, String, String> = Graph::new(false);
     /// let n1 = graph.add_node("A".to_string());
     /// let n2 = graph.add_node("B".to_string());
     /// graph.add_edge(n1, n2, 1, "edge".to_string()).unwrap();
     /// graph.set_node_attribute(n1, "color".to_string(), "red".to_string()).unwrap();
-    /// graph.save_to_csv("nodes.csv", "edges.csv").unwrap();
+    /// graph.save_to_csv(&nodes_path, &edges_path).unwrap();
     /// ```
     fn save_to_csv(&self, nodes_file: &str, edges_file: &str) -> io::Result<()>
     where
@@ -114,8 +130,16 @@ pub trait CsvIO<W, N, E> {
     /// ```rust
     /// use xgraph::graph::graph::Graph;
     /// use xgraph::graph::io::csv_io::CsvIO;
+    /// # let dir = std::env::temp_dir().join("xgraph-doc-4-2214");
+    /// # std::fs::create_dir_all(&dir).unwrap();
+    /// # let nodes_path = dir.join("nodes.csv").to_string_lossy().into_owned();
+    /// # let edges_path = dir.join("edges.csv").to_string_lossy().into_owned();
+    /// # {
+    /// #     std::fs::write(&nodes_path, "node_id,data\n0,A\n1,B\n").unwrap();
+    /// #     std::fs::write(&edges_path, "from,to,weight,data\n0,1,1,edge\n").unwrap();
+    /// # }
     ///
-    /// let graph = Graph::<u32, String, String>::load_from_csv("nodes.csv", "edges.csv", false).unwrap();
+    /// let graph = Graph::<u32, String, String>::load_from_csv(&nodes_path, &edges_path, false).unwrap();
     /// assert_eq!(graph.nodes.len(), 2);
     /// assert_eq!(graph.edges.len(), 1);
     /// ```
@@ -142,15 +166,29 @@ fn escape_csv_field(value: &str) -> String {
     }
 }
 
-/// Splits a single CSV line into its fields, honoring quoted sections.
+/// Splits CSV text into records of fields, honoring quoted sections.
 ///
-/// A comma inside a quoted field is treated as data rather than a separator, and a
-/// doubled quote inside a quoted field is collapsed to a single quote.
-fn split_csv_line(line: &str) -> Vec<String> {
-    let mut fields = Vec::new();
+/// Parsing whole records rather than lines is what lets a field contain a line break: the
+/// writer already quotes such a field, but a reader that splits the input on newlines
+/// first tears the record in half and then fails to parse the pieces.
+///
+/// A comma or newline inside a quoted field is data; a doubled quote inside a quoted field
+/// collapses to a single quote; and a blank line separates nothing and is skipped.
+fn parse_csv(input: &str) -> Vec<Vec<String>> {
+    let mut records = Vec::new();
+    let mut fields: Vec<String> = Vec::new();
     let mut current = String::new();
     let mut in_quotes = false;
-    let mut chars = line.chars().peekable();
+    let mut chars = input.chars().peekable();
+
+    let mut finish_record = |fields: &mut Vec<String>, current: &mut String| {
+        fields.push(std::mem::take(current));
+        let record = std::mem::take(fields);
+        // A line holding nothing at all is not a record.
+        if record.len() > 1 || !record[0].is_empty() {
+            records.push(record);
+        }
+    };
 
     while let Some(c) = chars.next() {
         if in_quotes {
@@ -168,12 +206,28 @@ fn split_csv_line(line: &str) -> Vec<String> {
             match c {
                 '"' => in_quotes = true,
                 ',' => fields.push(std::mem::take(&mut current)),
+                '\r' => {
+                    if chars.peek() == Some(&'\n') {
+                        chars.next();
+                    }
+                    finish_record(&mut fields, &mut current);
+                }
+                '\n' => finish_record(&mut fields, &mut current),
                 _ => current.push(c),
             }
         }
     }
-    fields.push(current);
-    fields
+    if !current.is_empty() || !fields.is_empty() {
+        finish_record(&mut fields, &mut current);
+    }
+    records
+}
+
+/// Reads a CSV file into records.
+fn read_csv_file(path: &str) -> io::Result<Vec<Vec<String>>> {
+    let mut text = String::new();
+    BufReader::new(File::open(path)?).read_to_string(&mut text)?;
+    Ok(parse_csv(&text))
 }
 
 impl<W, N, E> CsvIO<W, N, E> for Graph<W, N, E>
@@ -266,20 +320,14 @@ where
 
         // Load nodes. The original IDs are remapped to freshly allocated ones, and the
         // mapping is reused below to translate edge endpoints.
-        let nodes_reader = BufReader::new(File::open(nodes_file)?);
-        let mut lines = nodes_reader.lines();
-        let header = lines
-            .next()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Empty nodes file"))??;
-        let attr_keys: Vec<String> = split_csv_line(&header).into_iter().skip(2).collect();
+        let node_records = read_csv_file(nodes_file)?;
+        let (header, rows) = node_records
+            .split_first()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Empty nodes file"))?;
+        let attr_keys: Vec<String> = header.iter().skip(2).cloned().collect();
 
         let mut id_map: HashMap<usize, usize> = HashMap::new();
-        for line in lines {
-            let line = line?;
-            if line.is_empty() {
-                continue;
-            }
-            let parts = split_csv_line(&line);
+        for parts in rows {
             let original_id: usize = parts
                 .first()
                 .ok_or_else(|| {
@@ -308,33 +356,23 @@ where
 
             for (key, value) in attr_keys.iter().zip(parts.iter().skip(2)) {
                 if !value.is_empty() {
-                    graph
-                        .set_node_attribute(node, key.clone(), value.clone())
-                        .map_err(|e| {
-                            io::Error::other(format!("Failed to set node attribute: {:?}", e))
-                        })?;
+                    graph.set_node_attribute(node, key.clone(), value.clone())?;
                 }
             }
         }
 
         // Load edges, translating endpoints through the ID map built above.
-        let edges_reader = BufReader::new(File::open(edges_file)?);
-        let mut lines = edges_reader.lines();
-        let header = lines
-            .next()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Empty edges file"))??;
-        let attr_keys: Vec<String> = split_csv_line(&header).into_iter().skip(4).collect();
+        let edge_records = read_csv_file(edges_file)?;
+        let (header, rows) = edge_records
+            .split_first()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Empty edges file"))?;
+        let attr_keys: Vec<String> = header.iter().skip(4).cloned().collect();
 
-        for line in lines {
-            let line = line?;
-            if line.is_empty() {
-                continue;
-            }
-            let parts = split_csv_line(&line);
+        for parts in rows {
             if parts.len() < 4 {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
-                    format!("Edge line has too few fields: {}", line),
+                    format!("Edge record has too few fields: {:?}", parts),
                 ));
             }
             let from_raw: usize = parts[0].parse().map_err(|e| {
@@ -374,11 +412,7 @@ where
 
             for (key, value) in attr_keys.iter().zip(parts.iter().skip(4)) {
                 if !value.is_empty() {
-                    graph
-                        .set_edge_attribute(from, to, key.clone(), value.clone())
-                        .map_err(|e| {
-                            io::Error::other(format!("Failed to set edge attribute: {:?}", e))
-                        })?;
+                    graph.set_edge_attribute(from, to, key.clone(), value.clone())?;
                 }
             }
         }

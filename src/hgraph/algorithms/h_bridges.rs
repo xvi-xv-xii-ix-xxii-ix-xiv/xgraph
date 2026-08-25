@@ -82,8 +82,8 @@ where
     }
 
     fn find_bridges_by_types(&self, edge_types: &[&str]) -> Vec<(usize, usize, String)> {
-        let edges = crate::core::Bridges::bridge_edges(&self.of_edge_kinds(edge_types))
-            .unwrap_or_default();
+        let edges =
+            crate::core::Bridges::bridge_edges(&self.of_edge_kinds(edge_types)).unwrap_or_default();
         self.labelled_bridges(edges)
     }
 

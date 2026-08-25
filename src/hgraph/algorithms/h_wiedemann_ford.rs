@@ -121,11 +121,14 @@ where
         // isolated node would join the set, since nothing else can dominate it.
         let by_data = self.of_edge_data(allowed_edge_types);
         let connected: HashSet<usize> = crate::core::GraphView::node_ids(&by_data)
-            .filter(|&node| crate::core::GraphView::links(&by_data, node).next().is_some())
+            .filter(|&node| {
+                crate::core::GraphView::links(&by_data, node)
+                    .next()
+                    .is_some()
+            })
             .collect();
-        let induced = crate::core::NodeFiltered::new(&by_data, move |node| {
-            connected.contains(&node)
-        });
+        let induced =
+            crate::core::NodeFiltered::new(&by_data, move |node| connected.contains(&node));
 
         crate::core::DominatingSet::dominating_set(&induced).map_err(DominatingSetError::from)
     }

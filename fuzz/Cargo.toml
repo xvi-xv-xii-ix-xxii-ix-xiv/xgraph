@@ -1,0 +1,20 @@
+[package]
+name = "xgraph-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+xgraph = { path = ".." }
+tempfile = "3"
+
+[[bin]]
+name = "csv_loader"
+path = "fuzz_targets/csv_loader.rs"
+test = false
+doc = false
+bench = false

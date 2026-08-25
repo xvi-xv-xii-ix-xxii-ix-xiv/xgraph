@@ -59,6 +59,13 @@ pub enum GraphError {
     MatrixError(String),
 }
 
+impl From<GraphError> for std::io::Error {
+    /// Lets graph failures propagate out of I/O routines with `?`.
+    fn from(error: GraphError) -> Self {
+        std::io::Error::new(std::io::ErrorKind::InvalidData, error)
+    }
+}
+
 /// A generic graph structure with configurable node/edge types and weights.
 ///
 /// # Type Parameters
@@ -401,11 +408,7 @@ where
     /// graph.add_edge(a, b, 2, "road").unwrap();
     /// assert_eq!(graph.remove_edges_between(a, b).unwrap(), 2);
     /// ```
-    pub fn remove_edges_between(
-        &mut self,
-        from: NodeId,
-        to: NodeId,
-    ) -> Result<usize, GraphError> {
+    pub fn remove_edges_between(&mut self, from: NodeId, to: NodeId) -> Result<usize, GraphError> {
         let (a, b) = self.normalize_edge(from, to);
         let edge_ids = match self.edge_index.remove(&(a, b)) {
             Some(ids) if !ids.is_empty() => ids,
@@ -419,7 +422,8 @@ where
 
         for endpoint in [a, b] {
             if let Some(node) = self.nodes.get_mut(endpoint) {
-                node.neighbors.retain(|&(_, eid, _)| !edge_ids.contains(&eid));
+                node.neighbors
+                    .retain(|&(_, eid, _)| !edge_ids.contains(&eid));
             }
         }
 
@@ -933,11 +937,8 @@ where
         // Every indexed edge ID must still resolve, and every edge must be indexed under
         // its own normalized endpoint pair.
         let index_valid = self.edge_index.iter().all(|(&(a, b), ids)| {
-            ids.iter().all(|&id| {
-                self.edges
-                    .get(id)
-                    .is_some_and(|e| (e.from, e.to) == (a, b))
-            })
+            ids.iter()
+                .all(|&id| self.edges.get(id).is_some_and(|e| (e.from, e.to) == (a, b)))
         }) && self.edges.iter().all(|(id, e)| {
             self.edge_index
                 .get(&(e.from, e.to))

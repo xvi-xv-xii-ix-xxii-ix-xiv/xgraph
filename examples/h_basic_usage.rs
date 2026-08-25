@@ -20,13 +20,13 @@ use xgraph::core::Centrality;
 #[cfg(feature = "hgraph")]
 use xgraph::core::Connectivity;
 #[cfg(feature = "hgraph")]
-use xgraph::core::{CommunityConfig, CommunityDetection};
-#[cfg(feature = "hgraph")]
-use xgraph::core::Traversal;
+use xgraph::core::DominatingSet;
 #[cfg(feature = "hgraph")]
 use xgraph::core::ShortestPath;
 #[cfg(feature = "hgraph")]
-use xgraph::core::DominatingSet;
+use xgraph::core::Traversal;
+#[cfg(feature = "hgraph")]
+use xgraph::core::{CommunityConfig, CommunityDetection};
 #[cfg(feature = "hgraph")]
 use xgraph::hgraph::conversion::h_graph_conversion::GraphConversion;
 #[cfg(feature = "hgraph")]
@@ -175,94 +175,218 @@ fn create_sample_graph(directed: bool) -> HeterogeneousGraph<WeightType, City, R
         .add_edge(city_ids[4], city_ids[10], 420.0, Route("river".to_string()))
         .unwrap();
 
-    graph.set_node_attribute(0, "type".to_string(), "trade_hub".to_string()).unwrap();
-    graph.set_node_attribute(0, "population".to_string(), "5000".to_string()).unwrap();
-    graph.set_node_attribute(0, "region".to_string(), "Scandinavia".to_string()).unwrap();
+    graph
+        .set_node_attribute(0, "type".to_string(), "trade_hub".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(0, "population".to_string(), "5000".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(0, "region".to_string(), "Scandinavia".to_string())
+        .unwrap();
 
-    graph.set_node_attribute(1, "type".to_string(), "port".to_string()).unwrap();
-    graph.set_node_attribute(1, "population".to_string(), "3000".to_string()).unwrap();
-    graph.set_node_attribute(1, "region".to_string(), "Scandinavia".to_string()).unwrap();
+    graph
+        .set_node_attribute(1, "type".to_string(), "port".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(1, "population".to_string(), "3000".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(1, "region".to_string(), "Scandinavia".to_string())
+        .unwrap();
 
-    graph.set_node_attribute(2, "type".to_string(), "settlement".to_string()).unwrap();
-    graph.set_node_attribute(2, "population".to_string(), "1000".to_string()).unwrap();
-    graph.set_node_attribute(2, "region".to_string(), "Scandinavia".to_string()).unwrap();
+    graph
+        .set_node_attribute(2, "type".to_string(), "settlement".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(2, "population".to_string(), "1000".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(2, "region".to_string(), "Scandinavia".to_string())
+        .unwrap();
 
-    graph.set_node_attribute(3, "type".to_string(), "port".to_string()).unwrap();
-    graph.set_node_attribute(3, "population".to_string(), "1000".to_string()).unwrap();
-    graph.set_node_attribute(3, "region".to_string(), "Ireland".to_string()).unwrap();
+    graph
+        .set_node_attribute(3, "type".to_string(), "port".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(3, "population".to_string(), "1000".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(3, "region".to_string(), "Ireland".to_string())
+        .unwrap();
 
-    graph.set_node_attribute(4, "type".to_string(), "fortress".to_string()).unwrap();
-    graph.set_node_attribute(4, "population".to_string(), "1000".to_string()).unwrap();
-    graph.set_node_attribute(4, "region".to_string(), "England".to_string()).unwrap();
+    graph
+        .set_node_attribute(4, "type".to_string(), "fortress".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(4, "population".to_string(), "1000".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(4, "region".to_string(), "England".to_string())
+        .unwrap();
 
-    graph.set_node_attribute(5, "type".to_string(), "trade_hub".to_string()).unwrap();
-    graph.set_node_attribute(5, "population".to_string(), "1000".to_string()).unwrap();
-    graph.set_node_attribute(5, "region".to_string(), "Scandinavia".to_string()).unwrap();
+    graph
+        .set_node_attribute(5, "type".to_string(), "trade_hub".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(5, "population".to_string(), "1000".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(5, "region".to_string(), "Scandinavia".to_string())
+        .unwrap();
 
-    graph.set_node_attribute(6, "type".to_string(), "settlement".to_string()).unwrap();
-    graph.set_node_attribute(6, "population".to_string(), "1000".to_string()).unwrap();
-    graph.set_node_attribute(6, "region".to_string(), "Scandinavia".to_string()).unwrap();
+    graph
+        .set_node_attribute(6, "type".to_string(), "settlement".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(6, "population".to_string(), "1000".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(6, "region".to_string(), "Scandinavia".to_string())
+        .unwrap();
 
-    graph.set_node_attribute(7, "type".to_string(), "religious_center".to_string()).unwrap();
-    graph.set_node_attribute(7, "population".to_string(), "1000".to_string()).unwrap();
-    graph.set_node_attribute(7, "region".to_string(), "Scandinavia".to_string()).unwrap();
+    graph
+        .set_node_attribute(7, "type".to_string(), "religious_center".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(7, "population".to_string(), "1000".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(7, "region".to_string(), "Scandinavia".to_string())
+        .unwrap();
 
-    graph.set_node_attribute(8, "type".to_string(), "trade_hub".to_string()).unwrap();
-    graph.set_node_attribute(8, "population".to_string(), "1000".to_string()).unwrap();
-    graph.set_node_attribute(8, "region".to_string(), "Russia".to_string()).unwrap();
+    graph
+        .set_node_attribute(8, "type".to_string(), "trade_hub".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(8, "population".to_string(), "1000".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(8, "region".to_string(), "Russia".to_string())
+        .unwrap();
 
-    graph.set_node_attribute(9, "type".to_string(), "port".to_string()).unwrap();
-    graph.set_node_attribute(9, "population".to_string(), "1000".to_string()).unwrap();
-    graph.set_node_attribute(9, "region".to_string(), "Scandinavia".to_string()).unwrap();
+    graph
+        .set_node_attribute(9, "type".to_string(), "port".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(9, "population".to_string(), "1000".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(9, "region".to_string(), "Scandinavia".to_string())
+        .unwrap();
 
-    graph.set_node_attribute(10, "type".to_string(), "port".to_string()).unwrap();
-    graph.set_node_attribute(10, "population".to_string(), "7000".to_string()).unwrap();
-    graph.set_node_attribute(10, "region".to_string(), "England".to_string()).unwrap();
+    graph
+        .set_node_attribute(10, "type".to_string(), "port".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(10, "population".to_string(), "7000".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(10, "region".to_string(), "England".to_string())
+        .unwrap();
 
-    graph.set_node_attribute(11, "type".to_string(), "port".to_string()).unwrap();
-    graph.set_node_attribute(11, "population".to_string(), "3000".to_string()).unwrap();
-    graph.set_node_attribute(11, "region".to_string(), "England".to_string()).unwrap();
+    graph
+        .set_node_attribute(11, "type".to_string(), "port".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(11, "population".to_string(), "3000".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(11, "region".to_string(), "England".to_string())
+        .unwrap();
 
-    graph.set_node_attribute(12, "type".to_string(), "religious_center".to_string()).unwrap();
-    graph.set_node_attribute(12, "population".to_string(), "500".to_string()).unwrap();
-    graph.set_node_attribute(12, "region".to_string(), "England".to_string()).unwrap();
+    graph
+        .set_node_attribute(12, "type".to_string(), "religious_center".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(12, "population".to_string(), "500".to_string())
+        .unwrap();
+    graph
+        .set_node_attribute(12, "region".to_string(), "England".to_string())
+        .unwrap();
 
-    graph.set_edge_attribute(edge_0_1_river, "priority".to_string(), "low".to_string()).unwrap();
-    graph.set_edge_attribute(edge_0_5_river, "priority".to_string(), "medium".to_string()).unwrap();
-    graph.set_edge_attribute(edge_0_9_trade, "priority".to_string(), "high".to_string()).unwrap();
-    graph.set_edge_attribute(edge_1_2_sea, "priority".to_string(), "medium".to_string()).unwrap();
-    graph.set_edge_attribute(edge_1_7_trade, "priority".to_string(), "medium".to_string()).unwrap();
-    graph.set_edge_attribute(edge_2_6_sea, "priority".to_string(), "high".to_string()).unwrap();
-    graph.set_edge_attribute(edge_3_4_sea, "priority".to_string(), "medium".to_string()).unwrap();
-    graph.set_edge_attribute(edge_0_3_sea, "priority".to_string(), "medium".to_string()).unwrap();
-    graph.set_edge_attribute(edge_4_5_river, "priority".to_string(), "medium".to_string()).unwrap();
-    graph.set_edge_attribute(edge_5_9_trade, "priority".to_string(), "high".to_string()).unwrap();
-    graph.set_edge_attribute(
-        edge_6_7_mountain,
-        "priority".to_string(),
-        "medium".to_string(),
-    ).unwrap();
-    graph.set_edge_attribute(edge_7_8_trade, "priority".to_string(), "medium".to_string()).unwrap();
-    graph.set_edge_attribute(edge_1_8_river, "priority".to_string(), "medium".to_string()).unwrap();
-    graph.set_edge_attribute(edge_2_9_sea, "priority".to_string(), "medium".to_string()).unwrap();
-    graph.set_edge_attribute(edge_4_10_sea, "priority".to_string(), "high".to_string()).unwrap();
-    graph.set_edge_attribute(
-        edge_10_11_river,
-        "priority".to_string(),
-        "medium".to_string(),
-    ).unwrap();
-    graph.set_edge_attribute(edge_11_12_sea, "priority".to_string(), "low".to_string()).unwrap();
-    graph.set_edge_attribute(edge_12_4_sea, "priority".to_string(), "medium".to_string()).unwrap();
+    graph
+        .set_edge_attribute(edge_0_1_river, "priority".to_string(), "low".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(edge_0_5_river, "priority".to_string(), "medium".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(edge_0_9_trade, "priority".to_string(), "high".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(edge_1_2_sea, "priority".to_string(), "medium".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(edge_1_7_trade, "priority".to_string(), "medium".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(edge_2_6_sea, "priority".to_string(), "high".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(edge_3_4_sea, "priority".to_string(), "medium".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(edge_0_3_sea, "priority".to_string(), "medium".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(edge_4_5_river, "priority".to_string(), "medium".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(edge_5_9_trade, "priority".to_string(), "high".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(
+            edge_6_7_mountain,
+            "priority".to_string(),
+            "medium".to_string(),
+        )
+        .unwrap();
+    graph
+        .set_edge_attribute(edge_7_8_trade, "priority".to_string(), "medium".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(edge_1_8_river, "priority".to_string(), "medium".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(edge_2_9_sea, "priority".to_string(), "medium".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(edge_4_10_sea, "priority".to_string(), "high".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(
+            edge_10_11_river,
+            "priority".to_string(),
+            "medium".to_string(),
+        )
+        .unwrap();
+    graph
+        .set_edge_attribute(edge_11_12_sea, "priority".to_string(), "low".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(edge_12_4_sea, "priority".to_string(), "medium".to_string())
+        .unwrap();
 
-    graph.set_edge_attribute(edge_0_1_trade, "priority".to_string(), "high".to_string()).unwrap();
-    graph.set_edge_attribute(edge_0_5_trade, "priority".to_string(), "high".to_string()).unwrap();
-    graph.set_edge_attribute(edge_1_8_trade, "priority".to_string(), "high".to_string()).unwrap();
-    graph.set_edge_attribute(edge_3_4_trade, "priority".to_string(), "medium".to_string()).unwrap();
-    graph.set_edge_attribute(
-        edge_4_10_river,
-        "priority".to_string(),
-        "medium".to_string(),
-    ).unwrap();
+    graph
+        .set_edge_attribute(edge_0_1_trade, "priority".to_string(), "high".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(edge_0_5_trade, "priority".to_string(), "high".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(edge_1_8_trade, "priority".to_string(), "high".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(edge_3_4_trade, "priority".to_string(), "medium".to_string())
+        .unwrap();
+    graph
+        .set_edge_attribute(
+            edge_4_10_river,
+            "priority".to_string(),
+            "medium".to_string(),
+        )
+        .unwrap();
 
     graph
 }
@@ -415,7 +539,10 @@ fn print_connectivity(graph: &mut HeterogeneousGraph<WeightType, City, Route>, n
         // The route now comes back with its cost, not just the sequence of nodes.
         match graph.shortest_path_to(0, 6) {
             Ok(Some((path, cost))) => {
-                println!("  Dijkstra path Hedeby->Trondheim: {:?} (cost {})", path, cost)
+                println!(
+                    "  Dijkstra path Hedeby->Trondheim: {:?} (cost {})",
+                    path, cost
+                )
             }
             Ok(None) => println!("  Dijkstra path Hedeby->Trondheim: No path found"),
             Err(e) => println!("  Dijkstra path Hedeby->Trondheim: Error - {}", e),
@@ -687,7 +814,10 @@ fn analyze_by_edge_types(graph: &mut HeterogeneousGraph<WeightType, City, Route>
             seed: Some(42),
             min_community_size: 2,
         };
-        match graph.of_edge_data(&edge_type).detect_communities_with_config(config) {
+        match graph
+            .of_edge_data(&edge_type)
+            .detect_communities_with_config(config)
+        {
             Ok(communities) => {
                 println!("  Leiden Clustering:");
                 println!("    Found {} communities:", communities.len());

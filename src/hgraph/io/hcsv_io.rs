@@ -102,6 +102,10 @@ pub trait CsvIO<W, N, E> {
     ///
     /// # Examples
     /// ```rust
+    /// # let dir = std::env::temp_dir().join("xgraph-doc-1-5156");
+    /// # std::fs::create_dir_all(&dir).unwrap();
+    /// # let nodes_path = dir.join("nodes.csv").to_string_lossy().into_owned();
+    /// # let edges_path = dir.join("edges.csv").to_string_lossy().into_owned();
     /// #[cfg(feature = "hgraph")]
     /// {
     ///     use crate::xgraph::hgraph::h_graph::HeterogeneousGraph;
@@ -110,7 +114,7 @@ pub trait CsvIO<W, N, E> {
     ///     let n1 = graph.add_node("Alice".to_string());
     ///     let n2 = graph.add_node("Bob".to_string());
     ///     graph.add_edge(n1, n2, 1.5, "friend".to_string()).unwrap();
-    ///     match graph.save_to_csv("nodes.csv", "edges.csv") {
+    ///     match graph.save_to_csv(&nodes_path, &edges_path) {
     ///         Ok(()) => println!("Graph saved successfully"),
     ///         Err(e) => println!("Failed to save graph: {}", e),
     ///     }
@@ -140,11 +144,19 @@ pub trait CsvIO<W, N, E> {
     ///
     /// # Examples
     /// ```rust
+    /// # let dir = std::env::temp_dir().join("xgraph-doc-2-5156");
+    /// # std::fs::create_dir_all(&dir).unwrap();
+    /// # let nodes_path = dir.join("nodes.csv").to_string_lossy().into_owned();
+    /// # let edges_path = dir.join("edges.csv").to_string_lossy().into_owned();
+    /// # {
+    /// #     std::fs::write(&nodes_path, "node_id,data\n0,A\n1,B\n").unwrap();
+    /// #     std::fs::write(&edges_path, "from,to,weight,data\n0,1,1,edge\n").unwrap();
+    /// # }
     /// #[cfg(feature = "hgraph")]
     /// {
     ///     use crate::xgraph::hgraph::h_graph::HeterogeneousGraph;
     ///     use crate::xgraph::hgraph::hcsv_io::CsvIO;
-    ///     match HeterogeneousGraph::<f64, String, String>::load_from_csv("nodes.csv", "edges.csv", false) {
+    ///     match HeterogeneousGraph::<f64, String, String>::load_from_csv(&nodes_path, &edges_path, false) {
     ///         Ok(graph) => println!("Loaded graph with {} nodes", graph.nodes.len()),
     ///         Err(e) => println!("Failed to load graph: {}", e),
     ///     }
@@ -275,7 +287,8 @@ where
         let mut graph = HeterogeneousGraph::new(directed);
         // The IDs written to the file are not reused: a graph saved after node removals has
         // non-contiguous IDs, so edges have to be translated through this mapping.
-        let mut node_ids: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+        let mut node_ids: std::collections::HashMap<usize, usize> =
+            std::collections::HashMap::new();
 
         // --- Load Nodes ---
         let nodes_reader = BufReader::new(File::open(nodes_file).map_err(CsvIoError::IoError)?);
@@ -351,17 +364,18 @@ where
                     line_num + 2
                 )));
             }
-            let parse_endpoint = |field: &str, raw: &str| -> std::result::Result<usize, CsvIoError> {
-                let file_id: usize = raw.parse().map_err(|e| CsvIoError::ParseError {
-                    field: field.to_string(),
-                    value: raw.to_string(),
-                    details: format!("{:?}", e),
-                })?;
-                node_ids
-                    .get(&file_id)
-                    .copied()
-                    .ok_or(CsvIoError::UnknownNode(file_id))
-            };
+            let parse_endpoint =
+                |field: &str, raw: &str| -> std::result::Result<usize, CsvIoError> {
+                    let file_id: usize = raw.parse().map_err(|e| CsvIoError::ParseError {
+                        field: field.to_string(),
+                        value: raw.to_string(),
+                        details: format!("{:?}", e),
+                    })?;
+                    node_ids
+                        .get(&file_id)
+                        .copied()
+                        .ok_or(CsvIoError::UnknownNode(file_id))
+                };
             let from = parse_endpoint("from", parts[1])?;
             let to = parse_endpoint("to", parts[2])?;
             let weight = parts[3].parse().map_err(|e| CsvIoError::ParseError {
@@ -458,8 +472,12 @@ mod tests {
         let edge_id = graph
             .add_edge(n1, n2, 1, TestEdge("edge".to_string()))
             .unwrap();
-        graph.set_node_attribute(n1, "color".to_string(), "red".to_string()).unwrap();
-        graph.set_edge_attribute(edge_id, "type".to_string(), "road".to_string()).unwrap();
+        graph
+            .set_node_attribute(n1, "color".to_string(), "red".to_string())
+            .unwrap();
+        graph
+            .set_edge_attribute(edge_id, "type".to_string(), "road".to_string())
+            .unwrap();
 
         assert!(graph
             .save_to_csv("test_nodes_basic.csv", "test_edges_basic.csv")
@@ -495,9 +513,15 @@ mod tests {
         let edge2 = graph
             .add_edge(n1, n2, 2.0, TestEdge("colleague".to_string()))
             .unwrap();
-        graph.set_node_attribute(n1, "type".to_string(), "person".to_string()).unwrap();
-        graph.set_edge_attribute(edge1, "strength".to_string(), "strong".to_string()).unwrap();
-        graph.set_edge_attribute(edge2, "strength".to_string(), "weak".to_string()).unwrap();
+        graph
+            .set_node_attribute(n1, "type".to_string(), "person".to_string())
+            .unwrap();
+        graph
+            .set_edge_attribute(edge1, "strength".to_string(), "strong".to_string())
+            .unwrap();
+        graph
+            .set_edge_attribute(edge2, "strength".to_string(), "weak".to_string())
+            .unwrap();
 
         assert!(graph
             .save_to_csv("test_nodes_multi.csv", "test_edges_multi.csv")

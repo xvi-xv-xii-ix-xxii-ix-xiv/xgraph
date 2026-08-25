@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 482dfc5142fd460c4ea77192531731be0febe2d8e69f0f211f9e88bdd067dfb4 # shrinks to directed = true, operations = [AddNode, AddNode, AddEdge { from: 16232096165957749793, to: 137666021502618492, weight: 1 }]

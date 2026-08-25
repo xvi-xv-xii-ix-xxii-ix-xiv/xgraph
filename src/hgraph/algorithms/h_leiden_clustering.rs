@@ -5,7 +5,6 @@
 //! modularity to identify densely connected groups of nodes, supporting both deterministic and
 //! non-deterministic runs with configurable parameters.
 
-
 // Error handling additions
 
 #[cfg(feature = "hgraph")]
@@ -91,11 +90,14 @@ where
         let by_data = self.of_edge_data(allowed_edge_types);
         let connected: std::collections::HashSet<usize> =
             crate::core::GraphView::node_ids(&by_data)
-                .filter(|&node| crate::core::GraphView::links(&by_data, node).next().is_some())
+                .filter(|&node| {
+                    crate::core::GraphView::links(&by_data, node)
+                        .next()
+                        .is_some()
+                })
                 .collect();
-        let induced = crate::core::NodeFiltered::new(&by_data, move |node| {
-            connected.contains(&node)
-        });
+        let induced =
+            crate::core::NodeFiltered::new(&by_data, move |node| connected.contains(&node));
 
         crate::core::CommunityDetection::detect_communities_with_config(&induced, config)
     }

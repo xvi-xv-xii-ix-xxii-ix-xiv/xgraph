@@ -28,7 +28,9 @@ pub enum ConnectivityError {
 impl From<crate::core::TraversalError> for ConnectivityError {
     fn from(error: crate::core::TraversalError) -> Self {
         match error {
-            crate::core::TraversalError::InvalidNode(id) => ConnectivityError::InvalidNodeReference(id),
+            crate::core::TraversalError::InvalidNode(id) => {
+                ConnectivityError::InvalidNodeReference(id)
+            }
         }
     }
 }

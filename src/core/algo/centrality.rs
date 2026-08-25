@@ -76,8 +76,7 @@ pub trait Centrality: GraphView {
             .map(|(index, &id)| (id, index))
             .collect();
 
-        let mut betweenness: HashMap<NodeId, f64> =
-            nodes.iter().map(|&node| (node, 0.0)).collect();
+        let mut betweenness: HashMap<NodeId, f64> = nodes.iter().map(|&node| (node, 0.0)).collect();
 
         for &source in &nodes {
             let source_index = index_of[&source];
@@ -192,8 +191,7 @@ pub trait Centrality: GraphView {
         check_non_negative("tolerance", tolerance)?;
 
         let nodes = self.node_id_vec();
-        let mut centrality: HashMap<NodeId, f64> =
-            nodes.iter().map(|&node| (node, 1.0)).collect();
+        let mut centrality: HashMap<NodeId, f64> = nodes.iter().map(|&node| (node, 1.0)).collect();
         if nodes.is_empty() {
             return Ok(centrality);
         }
@@ -333,8 +331,7 @@ pub trait Centrality: GraphView {
         }
 
         let nodes = self.node_id_vec();
-        let mut centrality: HashMap<NodeId, f64> =
-            nodes.iter().map(|&node| (node, beta)).collect();
+        let mut centrality: HashMap<NodeId, f64> = nodes.iter().map(|&node| (node, beta)).collect();
         if nodes.is_empty() {
             return Ok(centrality);
         }
@@ -520,11 +517,17 @@ mod tests {
 
         assert!(matches!(
             graph.pagerank(1.5, 10, 1e-6),
-            Err(CentralityError::InvalidParameter { name: "damping", .. })
+            Err(CentralityError::InvalidParameter {
+                name: "damping",
+                ..
+            })
         ));
         assert!(matches!(
             graph.pagerank(f64::NAN, 10, 1e-6),
-            Err(CentralityError::InvalidParameter { name: "damping", .. })
+            Err(CentralityError::InvalidParameter {
+                name: "damping",
+                ..
+            })
         ));
     }
 

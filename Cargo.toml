@@ -2,6 +2,9 @@
 name = "xgraph"
 version = "2.1.0"
 edition = "2021"
+# Checked in CI: GATs on the GraphView trait require 1.65, and let-else 1.65; 1.75 is
+# the floor the dependency tree actually builds on.
+rust-version = "1.75"
 authors = ["<xvi-xv-xii-ix-xxii-ix-xiv <xvi.xv.xii.ix.xxii.ix.xiv@gmail.com>"]
 description = "A comprehensive Rust library providing efficient graph algorithms for solving real-world problems in social network analysis, transportation optimization, recommendation systems, and more"
 license = "MIT"
@@ -11,7 +14,7 @@ homepage = "https://github.com/xvi-xv-xii-ix-xxii-ix-xiv/xgraph"
 readme = "README.md"
 keywords = ["heterogeneous", "multigraph", "graph", "dijkstra", "network"]
 categories = ["data-structures", "algorithms", "science"]
-exclude = ["/target", "/.git", "/*.iml", "/*.lock", "/*.csv"]
+exclude = ["/target", "/.git", "/fuzz", "/*.iml", "/*.lock", "/*.csv"]
 
 [lib]
 name = "xgraph"
@@ -26,6 +29,8 @@ thiserror = "2"
 [dev-dependencies]
 rand = "0.9"  # For benchmarks and tests
 criterion = "0.5.1"  # For benchmarking
+proptest = "1"  # Property-based tests for graph invariants
+tempfile = "3"  # Scratch files for the CSV round-trip tests
 float-cmp = "0.10"
 
 [features]
@@ -36,30 +41,36 @@ hgraph = []
 [[bench]]
 name = "xgraph_benchmarks_1"
 harness = false
+required-features = ["graph"]
 path = "benches/benchmark_adjacency_matrix.rs"
 
 [[bench]]
 name = "xgraph_benchmarks_2"
 harness = false
+required-features = ["graph"]
 path = "benches/benchmark_dijkstra.rs"
 
 [[bench]]
 name = "xgraph_benchmarks_3"
 harness = false
+required-features = ["graph"]
 path = "benches/benchmark_graph.rs"
 
 [[bench]]
 name = "xgraph_benchmarks_4"
 harness = false
+required-features = ["graph"]
 path = "benches/benchmark_large_graph.rs"
 
 [[example]]
 name = "basic_usage"
 path = "examples/basic_usage.rs"
+required-features = ["graph"]
 
 [[example]]
 name = "h_basic_usage"
 path = "examples/h_basic_usage.rs"
+required-features = ["hgraph"]
 
 [profile.release]
 lto = true

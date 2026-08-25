@@ -92,6 +92,9 @@ mod tests {
         let graph = Graph::<u32, u32, ()>::new(false);
         let error: Error = graph.reachable_from(7).unwrap_err().into();
         // `#[error(transparent)]` forwards to the precise error rather than adding a layer.
-        assert_eq!(error.to_string(), "Invalid node reference: node ID 7 not found");
+        assert_eq!(
+            error.to_string(),
+            "Invalid node reference: node ID 7 not found"
+        );
     }
 }

@@ -169,7 +169,11 @@ mod tests {
 
         assert_eq!(
             graph.bridges().unwrap(),
-            vec![(nodes[0], nodes[1]), (nodes[1], nodes[2]), (nodes[2], nodes[3])]
+            vec![
+                (nodes[0], nodes[1]),
+                (nodes[1], nodes[2]),
+                (nodes[2], nodes[3])
+            ]
         );
     }
 

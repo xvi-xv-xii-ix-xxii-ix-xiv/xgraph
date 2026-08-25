@@ -584,12 +584,51 @@ mod tests {
     #[test]
     fn test_remove_node_drops_incident_edges() {
         let mut graph = HeterogeneousGraph::<f64, City, Road>::new(false);
-        let a = graph.add_node(City { name: "A".into(), population: 1 });
-        let b = graph.add_node(City { name: "B".into(), population: 2 });
-        let c = graph.add_node(City { name: "C".into(), population: 3 });
-        graph.add_edge(a, b, 1.0, Road { length: 1.0, road_type: "r".into() }).unwrap();
-        graph.add_edge(a, b, 2.0, Road { length: 2.0, road_type: "s".into() }).unwrap();
-        graph.add_edge(b, c, 3.0, Road { length: 3.0, road_type: "t".into() }).unwrap();
+        let a = graph.add_node(City {
+            name: "A".into(),
+            population: 1,
+        });
+        let b = graph.add_node(City {
+            name: "B".into(),
+            population: 2,
+        });
+        let c = graph.add_node(City {
+            name: "C".into(),
+            population: 3,
+        });
+        graph
+            .add_edge(
+                a,
+                b,
+                1.0,
+                Road {
+                    length: 1.0,
+                    road_type: "r".into(),
+                },
+            )
+            .unwrap();
+        graph
+            .add_edge(
+                a,
+                b,
+                2.0,
+                Road {
+                    length: 2.0,
+                    road_type: "s".into(),
+                },
+            )
+            .unwrap();
+        graph
+            .add_edge(
+                b,
+                c,
+                3.0,
+                Road {
+                    length: 3.0,
+                    road_type: "t".into(),
+                },
+            )
+            .unwrap();
 
         assert!(graph.remove_node(b).unwrap());
 
@@ -605,10 +644,36 @@ mod tests {
     #[test]
     fn test_removing_one_parallel_edge_keeps_the_other() {
         let mut graph = HeterogeneousGraph::<f64, City, Road>::new(false);
-        let a = graph.add_node(City { name: "A".into(), population: 1 });
-        let b = graph.add_node(City { name: "B".into(), population: 2 });
-        let rail = graph.add_edge(a, b, 1.0, Road { length: 1.0, road_type: "rail".into() }).unwrap();
-        let road = graph.add_edge(a, b, 2.0, Road { length: 2.0, road_type: "road".into() }).unwrap();
+        let a = graph.add_node(City {
+            name: "A".into(),
+            population: 1,
+        });
+        let b = graph.add_node(City {
+            name: "B".into(),
+            population: 2,
+        });
+        let rail = graph
+            .add_edge(
+                a,
+                b,
+                1.0,
+                Road {
+                    length: 1.0,
+                    road_type: "rail".into(),
+                },
+            )
+            .unwrap();
+        let road = graph
+            .add_edge(
+                a,
+                b,
+                2.0,
+                Road {
+                    length: 2.0,
+                    road_type: "road".into(),
+                },
+            )
+            .unwrap();
 
         graph.remove_edge(rail).unwrap();
 
@@ -624,9 +689,25 @@ mod tests {
     #[test]
     fn test_graph_is_cloneable_and_independent() {
         let mut graph = HeterogeneousGraph::<f64, City, Road>::new(false);
-        let a = graph.add_node(City { name: "A".into(), population: 1 });
-        let b = graph.add_node(City { name: "B".into(), population: 2 });
-        let edge = graph.add_edge(a, b, 1.0, Road { length: 1.0, road_type: "rail".into() }).unwrap();
+        let a = graph.add_node(City {
+            name: "A".into(),
+            population: 1,
+        });
+        let b = graph.add_node(City {
+            name: "B".into(),
+            population: 2,
+        });
+        let edge = graph
+            .add_edge(
+                a,
+                b,
+                1.0,
+                Road {
+                    length: 1.0,
+                    road_type: "rail".into(),
+                },
+            )
+            .unwrap();
 
         let mut copy = graph.clone();
         copy.remove_edge(edge).unwrap();
@@ -639,7 +720,10 @@ mod tests {
     #[test]
     fn test_invalid_node_id_is_reported_precisely() {
         let mut graph = HeterogeneousGraph::<f64, City, Road>::new(false);
-        let a = graph.add_node(City { name: "A".into(), population: 1 });
+        let a = graph.add_node(City {
+            name: "A".into(),
+            population: 1,
+        });
 
         assert_eq!(
             graph.add_edge(a, 999, 1.0, Road::default()),

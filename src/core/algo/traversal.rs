@@ -264,8 +264,7 @@ pub trait Traversal: GraphView {
                 }
             }
         } else {
-            let mut stack: Vec<(Self::Links<'_>, Option<EdgeId>)> =
-                vec![(self.links(root), None)];
+            let mut stack: Vec<(Self::Links<'_>, Option<EdgeId>)> = vec![(self.links(root), None)];
 
             while let Some(frame) = stack.last_mut() {
                 let arrival_edge = frame.1;

@@ -67,7 +67,10 @@ impl<W: PartialOrd> Eq for State<W> {}
 
 impl<W: PartialOrd> Ord for State<W> {
     fn cmp(&self, other: &Self) -> Ordering {
-        other.cost.partial_cmp(&self.cost).unwrap_or(Ordering::Equal)
+        other
+            .cost
+            .partial_cmp(&self.cost)
+            .unwrap_or(Ordering::Equal)
     }
 }
 

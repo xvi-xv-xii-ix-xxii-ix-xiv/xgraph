@@ -173,11 +173,13 @@ where
     E: Clone + Default + Debug,
 {
     fn find_weakly_connected_components(&self) -> Result<Vec<Vec<usize>>, ConnectivityError> {
-        crate::core::Connectivity::weakly_connected_components(self).map_err(ConnectivityError::from)
+        crate::core::Connectivity::weakly_connected_components(self)
+            .map_err(ConnectivityError::from)
     }
 
     fn find_strongly_connected_components(&self) -> Result<Vec<Vec<usize>>, ConnectivityError> {
-        crate::core::Connectivity::strongly_connected_components(self).map_err(ConnectivityError::from)
+        crate::core::Connectivity::strongly_connected_components(self)
+            .map_err(ConnectivityError::from)
     }
 
     fn is_weakly_connected(&self) -> Result<bool, ConnectivityError> {
