@@ -6,6 +6,7 @@ pub mod search;
 pub mod shortest_path;
 pub mod wiedemann_ford;
 
+#[allow(deprecated)]
 pub use bridges::Bridges;
 pub use centrality::Centrality;
 #[allow(deprecated)]

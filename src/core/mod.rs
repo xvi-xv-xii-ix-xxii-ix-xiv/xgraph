@@ -15,6 +15,6 @@ pub mod algo;
 pub mod filter;
 pub mod view;
 
-pub use algo::{Connectivity, Predecessors, Traversal, TraversalError};
+pub use algo::{Bridges, Connectivity, Predecessors, TarjanState, Traversal, TraversalError};
 pub use filter::{EdgeFiltered, NodeFiltered};
 pub use view::{EdgeId, GraphView, Link, NodeId};

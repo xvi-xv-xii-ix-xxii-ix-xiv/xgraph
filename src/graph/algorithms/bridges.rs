@@ -49,7 +49,8 @@
 //! assert!(bridges.is_empty());
 //! ```
 
-use crate::graph::graph::{EdgeId, Graph};
+use crate::core::algo::traversal::TraversalError;
+use crate::graph::graph::Graph;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -73,6 +74,14 @@ impl std::fmt::Display for BridgeError {
 
 impl std::error::Error for BridgeError {}
 
+impl From<TraversalError> for BridgeError {
+    fn from(error: TraversalError) -> Self {
+        match error {
+            TraversalError::InvalidNode(id) => BridgeError::InvalidNode(id),
+        }
+    }
+}
+
 /// Context for Tarjan's bridge-finding algorithm.
 ///
 /// This structure maintains the state during the depth-first search (DFS) process
@@ -90,6 +99,7 @@ pub struct BridgeContext {
     visited: HashSet<usize>,
     disc: HashMap<usize, u32>,
     low: HashMap<usize, u32>,
+    #[allow(dead_code)]
     parent: HashMap<usize, usize>,
     bridges: Vec<(usize, usize)>,
     time: u32,
@@ -125,6 +135,11 @@ impl Default for BridgeContext {
 ///
 /// # Requirements
 /// Implementing types must support graph operations and maintain node/edge relationships.
+#[deprecated(
+    since = "3.0.0",
+    note = "superseded by `xgraph::core::Bridges`, which is implemented for every graph \
+            view and can also report bridges by edge ID via `bridge_edges`"
+)]
 pub trait Bridges {
     /// Finds all bridge edges in the graph.
     ///
@@ -153,6 +168,7 @@ pub trait Bridges {
     fn bridge_dfs(&self, node: usize, context: &mut BridgeContext) -> Result<(), BridgeError>;
 }
 
+#[allow(deprecated)]
 impl<W, N, E> Bridges for Graph<W, N, E>
 where
     W: Copy + Default + PartialEq,
@@ -160,23 +176,10 @@ where
     E: Clone + Default + Debug,
 {
     fn find_bridges(&self) -> Result<Vec<(usize, usize)>, BridgeError> {
-        let mut context = BridgeContext::new();
-
-        // Iterate over all nodes to handle disconnected components. Node IDs come from a
-        // slab and may be sparse, so iterate the actual IDs rather than a `0..len` range.
-        let node_ids: Vec<usize> = self.nodes.iter().map(|(id, _)| id).collect();
-        for node in node_ids {
-            if !context.visited.contains(&node) {
-                self.bridge_dfs(node, &mut context)?;
-            }
-        }
-
-        Self::sort_bridges(&mut context.bridges);
-        Ok(context.bridges)
+        crate::core::Bridges::bridges(self).map_err(BridgeError::from)
     }
 
     fn sort_bridges(bridges: &mut Vec<(usize, usize)>) {
-        // Normalize node order (smaller ID first) and sort
         bridges.iter_mut().for_each(|(u, v)| {
             if u > v {
                 std::mem::swap(u, v);
@@ -186,83 +189,29 @@ where
     }
 
     fn bridge_dfs(&self, node: usize, context: &mut BridgeContext) -> Result<(), BridgeError> {
-        if !self.nodes.contains(node) {
-            return Err(BridgeError::InvalidNode(node));
-        }
+        let mut state = crate::core::TarjanState::default();
+        crate::core::Bridges::tarjan_from(self, node, &mut state).map_err(BridgeError::from)?;
 
-        // Tarjan's algorithm, driven by an explicit stack rather than the call stack, so the
-        // depth of the graph cannot overflow the thread stack. Each frame records the node,
-        // how far its adjacency list has been consumed, and the edge the search arrived on.
-        let mut stack: Vec<(usize, usize, Option<EdgeId>)> = Vec::new();
-
-        context.time += 1;
-        context.disc.insert(node, context.time);
-        context.low.insert(node, context.time);
-        context.visited.insert(node);
-        stack.push((node, 0, None));
-
-        while let Some(&(current, index, arrival_edge)) = stack.last() {
-            let neighbors = &self
-                .nodes
-                .get(current)
-                .ok_or(BridgeError::InvalidNode(current))?
-                .neighbors;
-
-            if index < neighbors.len() {
-                let (neighbor, edge_id, _) = neighbors[index];
-                stack
-                    .last_mut()
-                    .expect("the frame was observed above")
-                    .1 += 1;
-
-                // Skip only the specific edge the search arrived on. Skipping by node
-                // instead would make a pair of parallel edges look like a single one, and
-                // each of them would be misreported as a bridge.
-                if Some(edge_id) == arrival_edge {
-                    continue;
-                }
-                if !self.nodes.contains(neighbor) {
-                    return Err(BridgeError::InvalidNode(neighbor));
-                }
-
-                if context.visited.insert(neighbor) {
-                    context.parent.insert(neighbor, current);
-                    context.time += 1;
-                    context.disc.insert(neighbor, context.time);
-                    context.low.insert(neighbor, context.time);
-                    stack.push((neighbor, 0, Some(edge_id)));
-                } else {
-                    let neighbor_disc = context.disc[&neighbor];
-                    let low = context
-                        .low
-                        .get_mut(&current)
-                        .expect("low is set when a node is first visited");
-                    *low = (*low).min(neighbor_disc);
-                }
-            } else {
-                stack.pop();
-                // Propagate the finished node's low-link to its parent and decide whether
-                // the edge between them is a bridge.
-                if let Some(&(parent, _, _)) = stack.last() {
-                    let current_low = context.low[&current];
-                    let parent_disc = context.disc[&parent];
-                    let low = context
-                        .low
-                        .get_mut(&parent)
-                        .expect("low is set when a node is first visited");
-                    *low = (*low).min(current_low);
-                    if current_low > parent_disc {
-                        context.bridges.push((parent, current));
-                    }
-                }
+        context.visited.extend(state.discovery.keys().copied());
+        // `BridgeContext` counts in `u32`; the shared state counts in `usize`.
+        context
+            .disc
+            .extend(state.discovery.iter().map(|(&k, &v)| (k, v as u32)));
+        context
+            .low
+            .extend(state.low.iter().map(|(&k, &v)| (k, v as u32)));
+        context.time = state.time as u32;
+        for edge in state.bridges {
+            if let Some(pair) = crate::core::GraphView::edge_endpoints(self, edge) {
+                context.bridges.push(pair);
             }
         }
-
         Ok(())
     }
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::*;
     use crate::graph::graph::Graph;

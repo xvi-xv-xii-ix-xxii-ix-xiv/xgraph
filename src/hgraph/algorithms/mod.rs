@@ -6,6 +6,7 @@ pub mod h_search;
 pub mod h_shortest_path;
 pub mod h_wiedemann_ford;
 
+#[allow(deprecated)]
 pub use h_bridges::HeteroBridges;
 pub use h_centrality::HeteroCentrality;
 #[allow(deprecated)]

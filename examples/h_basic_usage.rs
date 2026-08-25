@@ -14,7 +14,7 @@
 #[cfg(feature = "hgraph")]
 use std::collections::HashMap;
 #[cfg(feature = "hgraph")]
-use xgraph::hgraph::algorithms::h_bridges::HeteroBridges;
+use xgraph::core::Bridges;
 #[cfg(feature = "hgraph")]
 use xgraph::hgraph::algorithms::h_centrality::HeteroCentrality;
 #[cfg(feature = "hgraph")]
@@ -510,13 +510,19 @@ fn print_attributes(graph: &mut HeterogeneousGraph<WeightType, City, Route>) {
 #[cfg(feature = "hgraph")]
 fn print_bridges(graph: &mut HeterogeneousGraph<WeightType, City, Route>) {
     println!("\nBridges:");
-    let bridges = graph.find_bridges();
+    // Reporting bridges by edge ID rather than by node pair keeps the answer precise on a
+    // multigraph, where the pair alone would not say which route is critical.
+    let bridges = graph.bridge_edges().unwrap_or_default();
     if bridges.is_empty() {
         println!("  No bridges found");
     } else {
         println!("  Critical edges ({}):", bridges.len());
-        for (from, to, edge_type) in bridges {
-            println!("    {} -> {} (Type: {})", from, to, edge_type);
+        for edge in bridges {
+            let Some((from, to)) = xgraph::core::GraphView::edge_endpoints(graph, edge) else {
+                continue;
+            };
+            let kind = graph.edge_kind(edge).unwrap_or_default();
+            println!("    {} -> {} (Type: {})", from, to, kind);
         }
     }
 }

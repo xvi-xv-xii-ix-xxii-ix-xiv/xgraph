@@ -33,7 +33,7 @@
 //! ```
 
 use std::collections::HashMap;
-use xgraph::bridges::Bridges;
+use xgraph::core::Bridges;
 use xgraph::centrality::Centrality;
 use xgraph::core::Connectivity;
 use xgraph::graph::algorithms::leiden_clustering::{CommunityConfig, CommunityDetection};
@@ -55,7 +55,7 @@ type WeightType = u32;
 #[derive(Debug)]
 pub enum GraphAnalysisError {
     /// Indicates a failure in bridge detection.
-    BridgeError(xgraph::bridges::BridgeError),
+    BridgeError(xgraph::core::TraversalError),
     /// Indicates a failure in centrality computation.
     CentralityError(xgraph::centrality::CentralityError),
     /// Indicates a failure in connectivity analysis.
@@ -345,7 +345,7 @@ fn print_attributes(graph: &mut Graph<WeightType, (), ()>) {
 fn print_bridges(graph: &mut Graph<WeightType, (), ()>) -> Result<(), GraphAnalysisError> {
     println!("\n[Bridges]");
     let bridges = graph
-        .find_bridges()
+        .bridges()
         .map_err(GraphAnalysisError::BridgeError)?;
     println!("Bridges (critical edges): {:?}", bridges);
     Ok(())
