@@ -8,8 +8,6 @@
 #[cfg(feature = "hgraph")]
 use crate::hgraph::h_graph::HeterogeneousGraph;
 #[cfg(feature = "hgraph")]
-
-#[cfg(feature = "hgraph")]
 use std::fmt::Debug;
 #[cfg(feature = "hgraph")]
 use std::hash::Hash;
