@@ -1,6 +1,7 @@
 pub mod bridges;
 pub mod centrality;
 pub mod connectivity;
+#[cfg(feature = "community")]
 pub mod leiden_clustering;
 pub mod search;
 pub mod shortest_path;
@@ -12,6 +13,7 @@ pub use bridges::Bridges;
 pub use centrality::Centrality;
 #[allow(deprecated)]
 pub use connectivity::Connectivity;
+#[cfg(feature = "community")]
 #[allow(deprecated)]
 pub use leiden_clustering::CommunityDetection;
 #[allow(deprecated)]

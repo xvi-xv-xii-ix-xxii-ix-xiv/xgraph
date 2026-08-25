@@ -161,6 +161,9 @@ cargo run --example h_basic_usage    # heterogeneous multigraph (Viking trade ro
 
 - `graph` (default): the homogeneous `Graph` type and its algorithms.
 - `hgraph` (default): the `HeterogeneousGraph` multigraph type and its algorithms.
+- `community` (default): Leiden community detection. Split out because it is the only
+  algorithm here with a dependency of its own — turning it off leaves the crate with a
+  single dependency, `slab`.
 - `serde`: derives `Serialize`/`Deserialize` on the graph types and their identifiers.
 - `parallel`: adds `par_betweenness_centrality` and `par_closeness_centrality`, which
   spread their per-source work across cores. The results are identical to the serial

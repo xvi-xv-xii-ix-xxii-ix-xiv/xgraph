@@ -2,6 +2,7 @@
 
 pub mod bridges;
 pub mod centrality;
+#[cfg(feature = "community")]
 pub mod community;
 pub mod connectivity;
 pub mod dominating_set;
@@ -12,6 +13,7 @@ pub mod traversal;
 
 pub use bridges::{Bridges, TarjanState};
 pub use centrality::{Centrality, CentralityError};
+#[cfg(feature = "community")]
 pub use community::{CommunityConfig, CommunityDetection, CommunityDetectionError};
 pub use connectivity::{Connectivity, Predecessors};
 pub use dominating_set::DominatingSet;

@@ -43,7 +43,7 @@ pub trait TopologicalSort: GraphView {
         }
 
         let mut incoming: HashMap<NodeId, usize> = self.node_ids().map(|node| (node, 0)).collect();
-        for node in self.node_id_vec() {
+        for node in self.node_ids() {
             for link in self.links(node) {
                 if let Some(count) = incoming.get_mut(&link.target) {
                     *count += 1;
@@ -137,7 +137,7 @@ mod tests {
         let order = graph.topological_order().unwrap();
         let position: std::collections::HashMap<_, _> =
             order.iter().enumerate().map(|(i, &n)| (n, i)).collect();
-        for node in graph.node_id_vec() {
+        for node in graph.node_ids() {
             for link in graph.links(node) {
                 assert!(
                     position[&node] < position[&link.target],

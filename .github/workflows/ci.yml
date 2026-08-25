@@ -39,6 +39,8 @@ jobs:
         run: cargo test --features serde
       - name: Test with parallel
         run: cargo test --features parallel
+      - name: Test without community detection
+        run: cargo test --no-default-features --features graph,hgraph
 
   lint:
     name: Lint

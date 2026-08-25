@@ -21,10 +21,10 @@ name = "xgraph"
 path = "src/lib.rs"
 
 [dependencies]
-float-cmp = "0.10"
-rand = "0.9"
 slab = "0.4.9"
 thiserror = "2"
+# Only community detection is randomised, so the RNG is pulled in with it.
+rand = { version = "0.9", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 rayon = { version = "1", optional = true }
 
@@ -37,9 +37,12 @@ tempfile = "3"  # Scratch files for the CSV round-trip tests
 float-cmp = "0.10"
 
 [features]
-default = ["graph", "hgraph"]
+default = ["graph", "hgraph", "community"]
 graph = []
 hgraph = []
+# Leiden community detection, and the random number generator it needs. Split out because
+# it is the only algorithm here with a dependency of its own — everything else is std.
+community = ["dep:rand"]
 # Derives Serialize/Deserialize on the graph types and their identifiers, so a graph can be
 # written as JSON, MessagePack or anything else serde supports.
 serde = ["dep:serde", "slab/serde"]
@@ -74,12 +77,12 @@ path = "benches/benchmark_large_graph.rs"
 [[example]]
 name = "basic_usage"
 path = "examples/basic_usage.rs"
-required-features = ["graph"]
+required-features = ["graph", "community"]
 
 [[example]]
 name = "h_basic_usage"
 path = "examples/h_basic_usage.rs"
-required-features = ["hgraph"]
+required-features = ["hgraph", "community"]
 
 [profile.release]
 lto = true

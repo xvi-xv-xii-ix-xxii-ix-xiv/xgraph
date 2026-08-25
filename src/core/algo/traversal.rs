@@ -210,7 +210,7 @@ pub trait Traversal: GraphView {
     /// graph, because either one can be removed and still leave the two nodes connected.
     fn has_cycle(&self) -> Result<bool, TraversalError> {
         let mut visited = HashSet::new();
-        for root in self.node_id_vec() {
+        for root in self.node_ids() {
             if visited.contains(&root) {
                 continue;
             }

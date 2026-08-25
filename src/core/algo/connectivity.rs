@@ -20,10 +20,10 @@ pub trait Connectivity: GraphView {
     /// distinguish "no predecessors" from "unknown node".
     fn predecessors(&self) -> Predecessors {
         let mut predecessors: Predecessors = HashMap::new();
-        for node in self.node_id_vec() {
+        for node in self.node_ids() {
             predecessors.entry(node).or_default();
         }
-        for node in self.node_id_vec() {
+        for node in self.node_ids() {
             for link in self.links(node) {
                 predecessors.entry(link.target).or_default().push(node);
             }
@@ -47,7 +47,7 @@ pub trait Connectivity: GraphView {
         let mut visited = HashSet::new();
         let mut components = Vec::new();
 
-        for root in self.node_id_vec() {
+        for root in self.node_ids() {
             if !visited.insert(root) {
                 continue;
             }
@@ -86,7 +86,7 @@ pub trait Connectivity: GraphView {
         // Phase one: the order in which a depth-first sweep finishes with each node.
         let mut visited = HashSet::new();
         let mut finish_order = Vec::with_capacity(self.node_count());
-        for root in self.node_id_vec() {
+        for root in self.node_ids() {
             self.dfs_postorder_into(root, &mut visited, &mut finish_order)?;
         }
 

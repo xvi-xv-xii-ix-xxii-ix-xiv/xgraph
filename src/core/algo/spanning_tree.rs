@@ -101,7 +101,7 @@ pub trait SpanningTree: GraphView {
         // Every edge once, taken from its lower-numbered endpoint so an undirected edge is
         // not considered twice.
         let mut edges: Vec<(Self::Weight, EdgeId, NodeId, NodeId)> = Vec::new();
-        for node in self.node_id_vec() {
+        for node in self.node_ids() {
             for link in self.links(node) {
                 if link.target == node {
                     continue;
@@ -123,7 +123,7 @@ pub trait SpanningTree: GraphView {
         });
 
         let mut sets = DisjointSets::new();
-        for node in self.node_id_vec() {
+        for node in self.node_ids() {
             sets.insert(node);
         }
 

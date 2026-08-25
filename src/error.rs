@@ -37,6 +37,7 @@ pub enum Error {
     Centrality(#[from] crate::core::CentralityError),
 
     /// Community detection failed.
+    #[cfg(feature = "community")]
     #[error(transparent)]
     CommunityDetection(#[from] crate::core::CommunityDetectionError),
 

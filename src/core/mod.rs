@@ -19,11 +19,12 @@ pub mod serde_util;
 pub mod view;
 
 pub use algo::{
-    Bridges, Centrality, CentralityError, CommunityConfig, CommunityDetection,
-    CommunityDetectionError, Connectivity, DisjointSets, DominatingSet, Predecessors, ShortestPath,
-    ShortestPathError, SpanningTree, TarjanState, TopologicalError, TopologicalSort, Traversal,
-    TraversalError,
+    Bridges, Centrality, CentralityError, Connectivity, DisjointSets, DominatingSet, Predecessors,
+    ShortestPath, ShortestPathError, SpanningTree, TarjanState, TopologicalError, TopologicalSort,
+    Traversal, TraversalError,
 };
+#[cfg(feature = "community")]
+pub use algo::{CommunityConfig, CommunityDetection, CommunityDetectionError};
 pub use filter::{EdgeFiltered, NodeFiltered};
 pub use io::{DotAttributes, DotStyle, ToDot};
 pub use view::{EdgeId, Generations, GraphView, Link, NodeId};

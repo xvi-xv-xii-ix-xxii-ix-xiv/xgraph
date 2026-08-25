@@ -27,7 +27,7 @@ pub trait Bridges: GraphView {
         let mut found = HashSet::new();
         let mut state = TarjanState::default();
 
-        for root in self.node_id_vec() {
+        for root in self.node_ids() {
             if state.discovery.contains_key(&root) {
                 continue;
             }
@@ -60,7 +60,7 @@ pub trait Bridges: GraphView {
     fn bridge_edges(&self) -> Result<Vec<EdgeId>, TraversalError> {
         let mut state = TarjanState::default();
 
-        for root in self.node_id_vec() {
+        for root in self.node_ids() {
             if state.discovery.contains_key(&root) {
                 continue;
             }
@@ -336,7 +336,7 @@ mod tests {
         let reported: HashSet<NodeId> = graph.articulation_points().unwrap().into_iter().collect();
         let before = graph.weakly_connected_components().unwrap().len();
 
-        for node in graph.node_id_vec() {
+        for node in graph.node_ids() {
             let without = NodeFiltered::new(&graph, move |other| other != node);
             let after = without.weakly_connected_components().unwrap().len();
             // Removing a node always removes it from its own component, so the comparison
