@@ -15,6 +15,7 @@ pub use connectivity::Connectivity;
 pub use leiden_clustering::CommunityDetection;
 #[allow(deprecated)]
 pub use search::Search;
+#[allow(deprecated)]
 pub use shortest_path::ShortestPath;
 #[allow(deprecated)]
 pub use wiedemann_ford::DominatingSetFinder;

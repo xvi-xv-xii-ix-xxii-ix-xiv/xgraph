@@ -1,5 +1,5 @@
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
-use xgraph::graph::algorithms::shortest_path::ShortestPath;
+use xgraph::core::ShortestPath;
 use xgraph::graph::graph::Graph;
 
 fn benchmark_dijkstra(c: &mut Criterion) {

@@ -24,7 +24,7 @@ use xgraph::hgraph::algorithms::h_leiden_clustering::{CommunityConfig, HeteroCom
 #[cfg(feature = "hgraph")]
 use xgraph::core::Traversal;
 #[cfg(feature = "hgraph")]
-use xgraph::hgraph::algorithms::h_shortest_path::HeteroShortestPath;
+use xgraph::core::ShortestPath;
 #[cfg(feature = "hgraph")]
 use xgraph::core::DominatingSet;
 #[cfg(feature = "hgraph")]
@@ -412,8 +412,11 @@ fn print_connectivity(graph: &mut HeterogeneousGraph<WeightType, City, Route>, n
             Ok(None) => println!("  BFS path Hedeby->Trondheim: No path found"),
             Err(e) => println!("  BFS path Hedeby->Trondheim: Error - {}", e),
         }
-        match graph.dijkstra_path(0, 6) {
-            Ok(Some(path)) => println!("  Dijkstra path Hedeby->Trondheim: {:?}", path),
+        // The route now comes back with its cost, not just the sequence of nodes.
+        match graph.shortest_path_to(0, 6) {
+            Ok(Some((path, cost))) => {
+                println!("  Dijkstra path Hedeby->Trondheim: {:?} (cost {})", path, cost)
+            }
             Ok(None) => println!("  Dijkstra path Hedeby->Trondheim: No path found"),
             Err(e) => println!("  Dijkstra path Hedeby->Trondheim: Error - {}", e),
         }
@@ -649,7 +652,7 @@ fn print_wiedemann_ford(graph: &mut HeterogeneousGraph<WeightType, City, Route>)
 fn print_shortest_paths(graph: &mut HeterogeneousGraph<WeightType, City, Route>) {
     println!("\nShortest Paths (Dijkstra):");
     match graph.dijkstra(0) {
-        Ok((distances, _)) => println!("  Distances from Hedeby (node 0): {:?}", distances),
+        Ok(distances) => println!("  Distances from Hedeby (node 0): {:?}", distances),
         Err(e) => println!("  Error computing distances from Hedeby: {}", e),
     }
 }
@@ -710,8 +713,11 @@ fn analyze_by_edge_types(graph: &mut HeterogeneousGraph<WeightType, City, Route>
             Err(e) => println!("  Error computing dominating set by types: {}", e),
         }
 
-        match graph.dijkstra_by_types(0, &edge_type_str) {
-            Ok((distances, _)) => println!(
+        // Bound first: the filtered view is a temporary, and a `match` scrutinee lives
+        // until the end of the match, past the locals it borrows.
+        let distances_by_type = graph.of_edge_kinds(&edge_type_str).dijkstra(0);
+        match distances_by_type {
+            Ok(distances) => println!(
                 "  Shortest Paths from Hedeby (0): Distances: {:?}",
                 distances
             ),

@@ -14,13 +14,11 @@
 //! features = ["hgraph"]
 //! ```
 
-use crate::core::GraphView;
 #[cfg(feature = "hgraph")]
 use crate::hgraph::h_graph::HeterogeneousGraph;
 #[cfg(feature = "hgraph")]
-use std::cmp::Ordering;
 #[cfg(feature = "hgraph")]
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::HashMap;
 #[cfg(feature = "hgraph")]
 use std::fmt::Debug;
 #[cfg(feature = "hgraph")]
@@ -38,12 +36,31 @@ use std::ops::Add;
 pub enum ShortestPathError {
     /// Indicates a node referenced in the graph does not exist.
     InvalidNodeReference(usize),
+    /// Indicates an edge whose weight violates the algorithm's preconditions.
+    ///
+    /// Dijkstra requires non-negative weights that compare with themselves; a negative
+    /// weight or a NaN is reported rather than producing a wrong distance map.
+    UnusableWeight(crate::core::ShortestPathError),
+}
+
+#[cfg(feature = "hgraph")]
+impl From<crate::core::ShortestPathError> for ShortestPathError {
+    fn from(error: crate::core::ShortestPathError) -> Self {
+        use crate::core::ShortestPathError as Core;
+        match error {
+            Core::InvalidStartNode(id)
+            | Core::InvalidTargetNode(id)
+            | Core::InvalidNeighborNode(id) => ShortestPathError::InvalidNodeReference(id),
+            other => ShortestPathError::UnusableWeight(other),
+        }
+    }
 }
 
 #[cfg(feature = "hgraph")]
 impl std::fmt::Display for ShortestPathError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            ShortestPathError::UnusableWeight(error) => write!(f, "{}", error),
             ShortestPathError::InvalidNodeReference(id) => {
                 write!(f, "Invalid node reference: node ID {} not found", id)
             }
@@ -66,6 +83,11 @@ pub type Result<T> = std::result::Result<T, ShortestPathError>;
 /// Provides methods for computing shortest path distances and reconstructing paths using
 /// Dijkstra's algorithm, with support for edge type filtering. Methods that may fail due to
 /// invalid inputs return a `Result` to handle errors gracefully.
+#[deprecated(
+    since = "3.0.0",
+    note = "superseded by `xgraph::core::ShortestPath`; the `*_by_types` variants become \
+            `graph.of_edge_kinds(&[..])` followed by the ordinary method"
+)]
 pub trait HeteroShortestPath<W, N, E>
 where
     W: Add<Output = W> + PartialOrd + Copy + Default + From<u8> + Debug + PartialEq,
@@ -143,37 +165,7 @@ where
 }
 
 #[cfg(feature = "hgraph")]
-#[derive(Copy, Clone, PartialEq)]
-/// Represents a state in Dijkstra's algorithm with a cost and node ID.
-///
-/// Used in the priority queue to prioritize nodes with lower costs.
-struct State<W> {
-    cost: W,
-    node: usize,
-}
-
-#[cfg(feature = "hgraph")]
-impl<W: PartialOrd> PartialOrd for State<W> {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-#[cfg(feature = "hgraph")]
-impl<W: PartialEq> Eq for State<W> {}
-
-#[cfg(feature = "hgraph")]
-impl<W: PartialOrd> Ord for State<W> {
-    fn cmp(&self, other: &Self) -> Ordering {
-        // Reverse order for min-heap behavior (lower cost has higher priority)
-        other
-            .cost
-            .partial_cmp(&self.cost)
-            .unwrap_or(Ordering::Equal)
-    }
-}
-
-#[cfg(feature = "hgraph")]
+#[allow(deprecated)]
 impl<W, N, E> HeteroShortestPath<W, N, E> for HeterogeneousGraph<W, N, E>
 where
     W: Add<Output = W> + PartialOrd + Copy + Default + From<u8> + Debug + PartialEq,
@@ -181,65 +173,8 @@ where
     E: Clone + Default + Debug + crate::hgraph::h_edge::EdgeType,
 {
     fn dijkstra(&self, start: usize) -> Result<(HashMap<usize, W>, HashMap<usize, usize>)> {
-        if !self.contains_node(start) {
-            return Err(ShortestPathError::InvalidNodeReference(start));
-        }
-
-        let mut distances = HashMap::new();
-        let mut previous = HashMap::new();
-        let mut heap = BinaryHeap::new();
-
-        distances.insert(start, W::default());
-        heap.push(State {
-            cost: W::default(),
-            node: start,
-        });
-
-        while let Some(State { cost, node }) = heap.pop() {
-            if let Some(current_cost) = distances.get(&node) {
-                if cost.partial_cmp(current_cost) == Some(Ordering::Greater) {
-                    continue;
-                }
-            } else {
-                continue;
-            }
-
-            for &(neighbor, ref edges) in &self.nodes[node].neighbors {
-                let min_weight = edges
-                    .iter()
-                    .map(|&(_, weight)| weight)
-                    .filter(|w| w.partial_cmp(&W::default()).is_some())
-                    .min_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
-
-                if let Some(min_weight) = min_weight {
-                    let next_cost = cost + min_weight;
-                    if self.contains_node(neighbor) {
-                        match distances.entry(neighbor) {
-                            std::collections::hash_map::Entry::Occupied(mut entry) => {
-                                if next_cost.partial_cmp(entry.get()) == Some(Ordering::Less) {
-                                    entry.insert(next_cost);
-                                    previous.insert(neighbor, node);
-                                    heap.push(State {
-                                        cost: next_cost,
-                                        node: neighbor,
-                                    });
-                                }
-                            }
-                            std::collections::hash_map::Entry::Vacant(entry) => {
-                                entry.insert(next_cost);
-                                previous.insert(neighbor, node);
-                                heap.push(State {
-                                    cost: next_cost,
-                                    node: neighbor,
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Ok((distances, previous))
+        crate::core::ShortestPath::dijkstra_with_predecessors(self, start)
+            .map_err(ShortestPathError::from)
     }
 
     fn dijkstra_by_types(
@@ -247,100 +182,17 @@ where
         start: usize,
         edge_types: &[&str],
     ) -> Result<(HashMap<usize, W>, HashMap<usize, usize>)> {
-        if !self.contains_node(start) {
-            return Err(ShortestPathError::InvalidNodeReference(start));
-        }
-
-        let mut distances = HashMap::new();
-        let mut previous = HashMap::new();
-        let mut heap = BinaryHeap::new();
-
-        distances.insert(start, W::default());
-        heap.push(State {
-            cost: W::default(),
-            node: start,
-        });
-
-        while let Some(State { cost, node }) = heap.pop() {
-            if let Some(current_cost) = distances.get(&node) {
-                if cost.partial_cmp(current_cost) == Some(Ordering::Greater) {
-                    continue;
-                }
-            } else {
-                continue;
-            }
-
-            for &(neighbor, ref edges) in &self.nodes[node].neighbors {
-                let min_weight = edges
-                    .iter()
-                    .filter(|&&(edge_id, _)| {
-                        let edge = self.edges.get(edge_id).expect("Edge should exist");
-                        edge_types.contains(&edge.data.as_string().as_str())
-                    })
-                    .map(|&(_, weight)| weight)
-                    .filter(|w| w.partial_cmp(&W::default()).is_some())
-                    .min_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
-
-                if let Some(min_weight) = min_weight {
-                    let next_cost = cost + min_weight;
-                    if self.contains_node(neighbor) {
-                        match distances.entry(neighbor) {
-                            std::collections::hash_map::Entry::Occupied(mut entry) => {
-                                if next_cost.partial_cmp(entry.get()) == Some(Ordering::Less) {
-                                    entry.insert(next_cost);
-                                    previous.insert(neighbor, node);
-                                    heap.push(State {
-                                        cost: next_cost,
-                                        node: neighbor,
-                                    });
-                                }
-                            }
-                            std::collections::hash_map::Entry::Vacant(entry) => {
-                                entry.insert(next_cost);
-                                previous.insert(neighbor, node);
-                                heap.push(State {
-                                    cost: next_cost,
-                                    node: neighbor,
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Ok((distances, previous))
+        crate::core::ShortestPath::dijkstra_with_predecessors(
+            &self.of_edge_kinds(edge_types),
+            start,
+        )
+        .map_err(ShortestPathError::from)
     }
 
     fn dijkstra_path(&self, start: usize, end: usize) -> Result<Option<Vec<usize>>> {
-        if !self.contains_node(start) {
-            return Err(ShortestPathError::InvalidNodeReference(start));
-        }
-        if !self.contains_node(end) {
-            return Err(ShortestPathError::InvalidNodeReference(end));
-        }
-
-        let (_, previous) = self.dijkstra(start)?;
-
-        if !previous.contains_key(&end) && start != end {
-            return Ok(None);
-        }
-
-        let mut path = Vec::new();
-        let mut current = end;
-
-        while current != start {
-            path.push(current);
-            if let Some(&prev) = previous.get(&current) {
-                current = prev;
-            } else {
-                break;
-            }
-        }
-        path.push(start);
-        path.reverse();
-
-        Ok(Some(path))
+        crate::core::ShortestPath::shortest_path_to(self, start, end)
+            .map(|found| found.map(|(route, _)| route))
+            .map_err(ShortestPathError::from)
     }
 
     fn dijkstra_path_by_types(
@@ -349,38 +201,14 @@ where
         end: usize,
         edge_types: &[&str],
     ) -> Result<Option<Vec<usize>>> {
-        if !self.contains_node(start) {
-            return Err(ShortestPathError::InvalidNodeReference(start));
-        }
-        if !self.contains_node(end) {
-            return Err(ShortestPathError::InvalidNodeReference(end));
-        }
-
-        let (_, previous) = self.dijkstra_by_types(start, edge_types)?;
-
-        if !previous.contains_key(&end) && start != end {
-            return Ok(None);
-        }
-
-        let mut path = Vec::new();
-        let mut current = end;
-
-        while current != start {
-            path.push(current);
-            if let Some(&prev) = previous.get(&current) {
-                current = prev;
-            } else {
-                break;
-            }
-        }
-        path.push(start);
-        path.reverse();
-
-        Ok(Some(path))
+        crate::core::ShortestPath::shortest_path_to(&self.of_edge_kinds(edge_types), start, end)
+            .map(|found| found.map(|(route, _)| route))
+            .map_err(ShortestPathError::from)
     }
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 #[cfg(feature = "hgraph")]
 mod tests {
     use super::*;
