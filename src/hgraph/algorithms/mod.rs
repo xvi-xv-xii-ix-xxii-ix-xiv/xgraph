@@ -12,6 +12,7 @@ pub use h_bridges::HeteroBridges;
 pub use h_centrality::HeteroCentrality;
 #[allow(deprecated)]
 pub use h_connectivity::HeteroConnectivity;
+#[allow(deprecated)]
 pub use h_leiden_clustering::HeteroCommunityDetection;
 #[allow(deprecated)]
 pub use h_search::HeteroSearch;

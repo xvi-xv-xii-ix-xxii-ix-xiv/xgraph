@@ -36,7 +36,7 @@ use std::collections::HashMap;
 use xgraph::core::Bridges;
 use xgraph::core::Centrality;
 use xgraph::core::Connectivity;
-use xgraph::graph::algorithms::leiden_clustering::{CommunityConfig, CommunityDetection};
+use xgraph::core::{CommunityConfig, CommunityDetection};
 use xgraph::core::DominatingSet;
 use xgraph::graph::conversion::GraphConversion;
 use xgraph::graph::CsvIO;
@@ -63,7 +63,7 @@ pub enum GraphAnalysisError {
     /// Indicates a failure in IO operations.
     IOError(std::io::Error),
     /// Indicates a failure in community detection.
-    CommunityDetectionError(xgraph::graph::algorithms::leiden_clustering::CommunityDetectionError),
+    CommunityDetectionError(xgraph::core::CommunityDetectionError),
     /// Indicates a failure in search operations (e.g., path finding).
     SearchError(xgraph::core::TraversalError),
     /// Indicates a failure in graph conversion (e.g., during IO operations).
@@ -501,6 +501,7 @@ fn perform_clustering(graph: &Graph<WeightType, (), ()>) -> Result<(), GraphAnal
                 iterations: LEIDEN_ITERATIONS,
                 deterministic: true,
                 seed: None,
+                min_community_size: 2,
             };
 
             let communities_det = graph

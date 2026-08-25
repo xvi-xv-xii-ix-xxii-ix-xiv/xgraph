@@ -20,7 +20,7 @@ use xgraph::core::Centrality;
 #[cfg(feature = "hgraph")]
 use xgraph::core::Connectivity;
 #[cfg(feature = "hgraph")]
-use xgraph::hgraph::algorithms::h_leiden_clustering::{CommunityConfig, HeteroCommunityDetection};
+use xgraph::core::{CommunityConfig, CommunityDetection};
 #[cfg(feature = "hgraph")]
 use xgraph::core::Traversal;
 #[cfg(feature = "hgraph")]
@@ -687,7 +687,7 @@ fn analyze_by_edge_types(graph: &mut HeterogeneousGraph<WeightType, City, Route>
             seed: Some(42),
             min_community_size: 2,
         };
-        match graph.detect_communities_by_types(&edge_type, config) {
+        match graph.of_edge_data(&edge_type).detect_communities_with_config(config) {
             Ok(communities) => {
                 println!("  Leiden Clustering:");
                 println!("    Found {} communities:", communities.len());

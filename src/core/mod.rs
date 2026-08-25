@@ -16,7 +16,8 @@ pub mod filter;
 pub mod view;
 
 pub use algo::{
-    Bridges, Centrality, CentralityError, Connectivity, DominatingSet, Predecessors, ShortestPath,
+    Bridges, Centrality, CentralityError, CommunityConfig, CommunityDetection,
+    CommunityDetectionError, Connectivity, DominatingSet, Predecessors, ShortestPath,
     ShortestPathError, TarjanState, Traversal, TraversalError,
 };
 pub use filter::{EdgeFiltered, NodeFiltered};

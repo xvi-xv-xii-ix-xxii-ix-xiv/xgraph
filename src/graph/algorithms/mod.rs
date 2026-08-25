@@ -12,6 +12,7 @@ pub use bridges::Bridges;
 pub use centrality::Centrality;
 #[allow(deprecated)]
 pub use connectivity::Connectivity;
+#[allow(deprecated)]
 pub use leiden_clustering::CommunityDetection;
 #[allow(deprecated)]
 pub use search::Search;
