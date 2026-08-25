@@ -20,7 +20,8 @@
 //! graph.add_edge(london, paris, 343, "Eurostar").unwrap();
 //! ```
 
-use crate::{Edge, Node};
+use crate::graph::edge::Edge;
+use crate::graph::node::Node;
 use slab::Slab;
 use std::collections::HashMap;
 use std::fmt::Debug;
@@ -29,6 +30,13 @@ use std::hash::Hash;
 /// Unique identifier for nodes in the graph.
 pub type NodeId = usize;
 
+/// Unique identifier for a single edge in the graph.
+///
+/// Because the graph admits parallel edges between the same pair of nodes, the node pair
+/// alone does not identify an edge. Operations that must act on exactly one edge take an
+/// `EdgeId`, which [`Graph::add_edge`] returns and [`Graph::edges_between`] enumerates.
+pub type EdgeId = usize;
+
 /// Error type for graph operations.
 #[derive(Debug)]
 pub enum GraphError {
@@ -36,6 +44,8 @@ pub enum GraphError {
     InvalidNodeId(NodeId),
     /// Indicates that an edge between the specified nodes does not exist.
     EdgeNotFound { from: NodeId, to: NodeId },
+    /// Indicates that no edge with the given ID exists.
+    InvalidEdgeId(EdgeId),
     /// Indicates an error during adjacency matrix creation or parsing.
     MatrixError(String),
 }
@@ -47,6 +57,7 @@ impl std::fmt::Display for GraphError {
             GraphError::EdgeNotFound { from, to } => {
                 write!(f, "Edge not found between nodes {} and {}", from, to)
             }
+            GraphError::InvalidEdgeId(id) => write!(f, "Invalid edge ID: {}", id),
             GraphError::MatrixError(msg) => write!(f, "Matrix error: {}", msg),
         }
     }
@@ -86,7 +97,7 @@ where
     /// Maps a normalized `(from, to)` pair to the IDs of the edges connecting them, so that
     /// edge lookups, attribute access, and removal run in time proportional to the number of
     /// parallel edges between the two nodes rather than scanning every edge in the graph.
-    edge_index: HashMap<(NodeId, NodeId), Vec<usize>>,
+    edge_index: HashMap<(NodeId, NodeId), Vec<EdgeId>>,
 }
 
 impl<W, N, E> Graph<W, N, E>
@@ -179,7 +190,7 @@ where
         // Drop neighbor references to the removed node from every other node so the
         // adjacency lists stay consistent with the surviving edges.
         for (_, other) in self.nodes.iter_mut() {
-            other.neighbors.retain(|&(neighbor, _)| neighbor != node);
+            other.neighbors.retain(|&(neighbor, _, _)| neighbor != node);
         }
 
         self.nodes.remove(node);
@@ -194,8 +205,12 @@ where
     /// - `weight`: Edge weight.
     /// - `edge_data`: Edge metadata.
     ///
+    /// Parallel edges are permitted: adding an edge between a pair that is already
+    /// connected creates an additional, independently addressable edge rather than
+    /// replacing the existing one. Use the returned [`EdgeId`] to act on exactly that edge.
+    ///
     /// # Returns
-    /// - `Ok(())` on success.
+    /// - `Ok(EdgeId)` identifying the newly created edge.
     /// - `Err(GraphError::InvalidNodeId)` if either node does not exist.
     ///
     /// # Examples
@@ -204,7 +219,8 @@ where
     /// let mut graph = Graph::<u32, &str, &str>::new(false);
     /// let a = graph.add_node("A");
     /// let b = graph.add_node("B");
-    /// graph.add_edge(a, b, 1, "connection").unwrap();
+    /// let edge = graph.add_edge(a, b, 1, "connection").unwrap();
+    /// assert_eq!(graph.edges_between(a, b), vec![edge]);
     /// ```
     pub fn add_edge(
         &mut self,
@@ -212,7 +228,7 @@ where
         to: NodeId,
         weight: W,
         edge_data: E,
-    ) -> Result<(), GraphError> {
+    ) -> Result<EdgeId, GraphError> {
         let (from, to) = self.normalize_edge(from, to);
 
         if !self.nodes.contains(from) {
@@ -233,12 +249,14 @@ where
         let edge_id = self.edges.insert(edge);
         self.edge_index.entry((from, to)).or_default().push(edge_id);
 
-        self.nodes[from].neighbors.push((to, weight));
+        self.nodes[from].neighbors.push((to, edge_id, weight));
         if !self.directed {
-            self.nodes[to].neighbors.push((from, weight));
+            // An undirected self-loop is recorded twice, so it contributes 2 to the degree,
+            // matching the usual graph-theoretic convention.
+            self.nodes[to].neighbors.push((from, edge_id, weight));
         }
 
-        Ok(())
+        Ok(edge_id)
     }
 
     /// Adds multiple nodes to the graph in a batch.
@@ -266,8 +284,9 @@ where
     /// - `edges`: A vector of tuples `(from, to, weight, edge_data)`.
     ///
     /// # Returns
-    /// - `Ok(())` if all edges were added successfully.
-    /// - `Err(GraphError)` with details of the first failure.
+    /// - `Ok(Vec<EdgeId>)` with the IDs of the added edges, in input order.
+    /// - `Err(GraphError)` with details of the first failure. Edges added before the
+    ///   failure remain in the graph.
     ///
     /// # Examples
     /// ```rust
@@ -276,27 +295,149 @@ where
     /// let a = graph.add_node("A");
     /// let b = graph.add_node("B");
     /// let edges = vec![(a, b, 1, "AB")];
-    /// assert!(graph.add_edges_batch(edges).is_ok());
+    /// assert_eq!(graph.add_edges_batch(edges).unwrap().len(), 1);
     /// ```
     pub fn add_edges_batch(
         &mut self,
         edges: Vec<(NodeId, NodeId, W, E)>,
-    ) -> Result<(), GraphError> {
-        for (from, to, weight, data) in edges {
-            self.add_edge(from, to, weight, data)?;
+    ) -> Result<Vec<EdgeId>, GraphError> {
+        edges
+            .into_iter()
+            .map(|(from, to, weight, data)| self.add_edge(from, to, weight, data))
+            .collect()
+    }
+
+    /// Returns the IDs of every edge connecting `from` to `to`, in insertion order.
+    ///
+    /// For an undirected graph the pair is normalized, so the argument order does not
+    /// matter. The returned vector is empty when the two nodes are not connected.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use xgraph::graph::Graph;
+    /// let mut graph = Graph::<u32, &str, &str>::new(false);
+    /// let a = graph.add_node("A");
+    /// let b = graph.add_node("B");
+    /// let rail = graph.add_edge(a, b, 1, "rail").unwrap();
+    /// let road = graph.add_edge(b, a, 2, "road").unwrap();
+    /// assert_eq!(graph.edges_between(a, b), vec![rail, road]);
+    /// ```
+    pub fn edges_between(&self, from: NodeId, to: NodeId) -> Vec<EdgeId> {
+        let (a, b) = self.normalize_edge(from, to);
+        self.edge_index.get(&(a, b)).cloned().unwrap_or_default()
+    }
+
+    /// Returns a reference to a single edge by its ID.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use xgraph::graph::Graph;
+    /// let mut graph = Graph::<u32, &str, &str>::new(false);
+    /// let a = graph.add_node("A");
+    /// let b = graph.add_node("B");
+    /// let id = graph.add_edge(a, b, 7, "rail").unwrap();
+    /// assert_eq!(graph.edge(id).unwrap().weight, 7);
+    /// ```
+    pub fn edge(&self, edge_id: EdgeId) -> Option<&Edge<W, E>> {
+        self.edges.get(edge_id)
+    }
+
+    /// Removes exactly one edge, identified by its ID.
+    ///
+    /// Unlike [`remove_edges_between`](Graph::remove_edges_between), parallel edges between
+    /// the same pair of nodes are left untouched.
+    ///
+    /// # Returns
+    /// - `Ok(())` if the edge existed and was removed.
+    /// - `Err(GraphError::InvalidEdgeId)` if no edge with that ID exists.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use xgraph::graph::Graph;
+    /// let mut graph = Graph::<u32, &str, &str>::new(false);
+    /// let a = graph.add_node("A");
+    /// let b = graph.add_node("B");
+    /// let rail = graph.add_edge(a, b, 1, "rail").unwrap();
+    /// let road = graph.add_edge(a, b, 2, "road").unwrap();
+    /// graph.remove_edge_by_id(rail).unwrap();
+    /// assert_eq!(graph.edges_between(a, b), vec![road]);
+    /// ```
+    pub fn remove_edge_by_id(&mut self, edge_id: EdgeId) -> Result<(), GraphError> {
+        let edge = self
+            .edges
+            .try_remove(edge_id)
+            .ok_or(GraphError::InvalidEdgeId(edge_id))?;
+
+        let key = (edge.from, edge.to);
+        if let Some(ids) = self.edge_index.get_mut(&key) {
+            ids.retain(|&id| id != edge_id);
+            if ids.is_empty() {
+                self.edge_index.remove(&key);
+            }
         }
+
+        // Drop only the adjacency entries created by this edge; entries belonging to
+        // parallel edges carry a different edge ID and survive.
+        for endpoint in [edge.from, edge.to] {
+            if let Some(node) = self.nodes.get_mut(endpoint) {
+                node.neighbors.retain(|&(_, eid, _)| eid != edge_id);
+            }
+        }
+
         Ok(())
     }
 
-    /// Removes an edge between two nodes.
+    /// Removes every edge connecting `from` to `to`.
     ///
-    /// # Arguments
-    /// - `from`: Source node ID.
-    /// - `to`: Target node ID.
+    /// This is a pair-scoped operation: when several parallel edges join the two nodes,
+    /// all of them are removed. To remove one specific edge use
+    /// [`remove_edge_by_id`](Graph::remove_edge_by_id).
     ///
     /// # Returns
-    /// - `Ok(())` if the edge was removed.
-    /// - `Err(GraphError::EdgeNotFound)` if no edge exists between the nodes.
+    /// - `Ok(count)` with the number of edges removed.
+    /// - `Err(GraphError::EdgeNotFound)` if the two nodes are not connected.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use xgraph::graph::Graph;
+    /// let mut graph = Graph::<u32, &str, &str>::new(false);
+    /// let a = graph.add_node("A");
+    /// let b = graph.add_node("B");
+    /// graph.add_edge(a, b, 1, "rail").unwrap();
+    /// graph.add_edge(a, b, 2, "road").unwrap();
+    /// assert_eq!(graph.remove_edges_between(a, b).unwrap(), 2);
+    /// ```
+    pub fn remove_edges_between(
+        &mut self,
+        from: NodeId,
+        to: NodeId,
+    ) -> Result<usize, GraphError> {
+        let (a, b) = self.normalize_edge(from, to);
+        let edge_ids = match self.edge_index.remove(&(a, b)) {
+            Some(ids) if !ids.is_empty() => ids,
+            _ => return Err(GraphError::EdgeNotFound { from, to }),
+        };
+
+        let removed = edge_ids.len();
+        for &edge_id in &edge_ids {
+            self.edges.remove(edge_id);
+        }
+
+        for endpoint in [a, b] {
+            if let Some(node) = self.nodes.get_mut(endpoint) {
+                node.neighbors.retain(|&(_, eid, _)| !edge_ids.contains(&eid));
+            }
+        }
+
+        Ok(removed)
+    }
+
+    /// Removes every edge between two nodes.
+    ///
+    /// # Deprecated
+    /// The name suggests a single edge is removed, while the operation is pair-scoped.
+    /// Use [`remove_edges_between`](Graph::remove_edges_between) for the same behaviour, or
+    /// [`remove_edge_by_id`](Graph::remove_edge_by_id) to remove one specific edge.
     ///
     /// # Examples
     /// ```rust
@@ -305,25 +446,14 @@ where
     /// let a = graph.add_node("A");
     /// let b = graph.add_node("B");
     /// graph.add_edge(a, b, 1, "").unwrap();
-    /// assert!(graph.remove_edge(a, b).is_ok());
+    /// assert!(graph.remove_edges_between(a, b).is_ok());
     /// ```
+    #[deprecated(
+        since = "3.0.0",
+        note = "removes every parallel edge; use `remove_edges_between` or `remove_edge_by_id`"
+    )]
     pub fn remove_edge(&mut self, from: NodeId, to: NodeId) -> Result<(), GraphError> {
-        let (a, b) = self.normalize_edge(from, to);
-        let edge_ids = match self.edge_index.remove(&(a, b)) {
-            Some(ids) if !ids.is_empty() => ids,
-            _ => return Err(GraphError::EdgeNotFound { from, to }),
-        };
-
-        for edge_id in edge_ids {
-            self.edges.remove(edge_id);
-        }
-
-        self.nodes[a].neighbors.retain(|&(n, _)| n != b);
-        if !self.directed {
-            self.nodes[b].neighbors.retain(|&(n, _)| n != a);
-        }
-
-        Ok(())
+        self.remove_edges_between(from, to).map(|_| ())
     }
 
     /// Creates a graph from an adjacency matrix.
@@ -452,7 +582,11 @@ where
         }
     }
 
-    /// Sets an attribute on an edge.
+    /// Sets an attribute on every edge connecting two nodes.
+    ///
+    /// This is a pair-scoped operation: when parallel edges join `from` and `to`, the
+    /// attribute is written to all of them. Use
+    /// [`set_edge_attribute_by_id`](Graph::set_edge_attribute_by_id) to target one edge.
     ///
     /// # Arguments
     /// - `from`: Source node ID.
@@ -493,6 +627,59 @@ where
         Ok(true)
     }
 
+    /// Sets an attribute on one specific edge.
+    ///
+    /// # Returns
+    /// - `Ok(true)` if the attribute was set.
+    /// - `Err(GraphError::InvalidEdgeId)` if no edge with that ID exists.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use xgraph::graph::Graph;
+    /// let mut graph = Graph::<u32, &str, &str>::new(false);
+    /// let a = graph.add_node("A");
+    /// let b = graph.add_node("B");
+    /// let rail = graph.add_edge(a, b, 1, "rail").unwrap();
+    /// let road = graph.add_edge(a, b, 2, "road").unwrap();
+    /// graph.set_edge_attribute_by_id(rail, "mode".into(), "train".into()).unwrap();
+    /// assert_eq!(graph.get_edge_attribute_by_id(rail, "mode"), Some(&"train".into()));
+    /// assert_eq!(graph.get_edge_attribute_by_id(road, "mode"), None);
+    /// ```
+    pub fn set_edge_attribute_by_id(
+        &mut self,
+        edge_id: EdgeId,
+        key: String,
+        value: String,
+    ) -> Result<bool, GraphError> {
+        let edge = self
+            .edges
+            .get_mut(edge_id)
+            .ok_or(GraphError::InvalidEdgeId(edge_id))?;
+        edge.attributes.insert(key, value);
+        Ok(true)
+    }
+
+    /// Gets an attribute of one specific edge.
+    ///
+    /// # Returns
+    /// - `Some(&String)` if the edge and the attribute both exist.
+    /// - `None` otherwise.
+    pub fn get_edge_attribute_by_id(&self, edge_id: EdgeId, key: &str) -> Option<&String> {
+        self.edges.get(edge_id).and_then(|e| e.attributes.get(key))
+    }
+
+    /// Gets all attributes of one specific edge.
+    ///
+    /// # Returns
+    /// - `Some(&HashMap<String, String>)` if the edge exists.
+    /// - `None` otherwise.
+    pub fn get_all_edge_attributes_by_id(
+        &self,
+        edge_id: EdgeId,
+    ) -> Option<&HashMap<String, String>> {
+        self.edges.get(edge_id).map(|e| &e.attributes)
+    }
+
     /// Gets a node attribute value.
     ///
     /// # Arguments
@@ -515,7 +702,11 @@ where
         self.nodes.get(node).and_then(|n| n.attributes.get(key))
     }
 
-    /// Gets an edge attribute value.
+    /// Gets an edge attribute value from the first edge connecting two nodes.
+    ///
+    /// When parallel edges join `from` and `to`, only the oldest one is consulted. Use
+    /// [`edges_between`](Graph::edges_between) together with
+    /// [`get_edge_attribute_by_id`](Graph::get_edge_attribute_by_id) to inspect each edge.
     ///
     /// # Arguments
     /// - `from`: Source node ID.
@@ -545,7 +736,11 @@ where
             .and_then(|edge| edge.attributes.get(key))
     }
 
-    /// Gets all attributes for an edge.
+    /// Gets all attributes of the first edge connecting two nodes.
+    ///
+    /// When parallel edges join `from` and `to`, only the oldest one is consulted. Use
+    /// [`get_all_edge_attributes_by_id`](Graph::get_all_edge_attributes_by_id) for a
+    /// specific edge.
     ///
     /// # Arguments
     /// - `from`: Source node ID.
@@ -601,6 +796,22 @@ where
             .collect()
     }
 
+    /// Iterates over every edge together with its ID, without cloning the edge data.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use xgraph::graph::Graph;
+    /// let mut graph = Graph::<u32, &str, &str>::new(false);
+    /// let a = graph.add_node("A");
+    /// let b = graph.add_node("B");
+    /// let id = graph.add_edge(a, b, 1, "AB").unwrap();
+    /// let ids: Vec<_> = graph.all_edges().map(|(id, _)| id).collect();
+    /// assert_eq!(ids, vec![id]);
+    /// ```
+    pub fn all_edges(&self) -> impl Iterator<Item = (EdgeId, &Edge<W, E>)> + '_ {
+        self.edges.iter()
+    }
+
     /// Gets all neighbors of a node.
     ///
     /// # Arguments
@@ -622,8 +833,33 @@ where
     pub fn get_neighbors(&self, node: NodeId) -> Vec<(NodeId, W)> {
         self.nodes
             .get(node)
-            .map(|n| n.neighbors.iter().map(|&(id, w)| (id, w)).collect())
+            .map(|n| n.neighbors.iter().map(|&(id, _, w)| (id, w)).collect())
             .unwrap_or_default()
+    }
+
+    /// Gets all neighbors of a node together with the edge connecting them.
+    ///
+    /// A neighbour reachable through several parallel edges is yielded once per edge.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use xgraph::graph::Graph;
+    /// let mut graph = Graph::<u32, &str, &str>::new(false);
+    /// let a = graph.add_node("A");
+    /// let b = graph.add_node("B");
+    /// let rail = graph.add_edge(a, b, 1, "rail").unwrap();
+    /// let road = graph.add_edge(a, b, 2, "road").unwrap();
+    /// let edges: Vec<_> = graph.neighbors_with_edges(a).map(|(_, e, _)| e).collect();
+    /// assert_eq!(edges, vec![rail, road]);
+    /// ```
+    pub fn neighbors_with_edges(
+        &self,
+        node: NodeId,
+    ) -> impl Iterator<Item = (NodeId, EdgeId, W)> + '_ {
+        self.nodes
+            .get(node)
+            .into_iter()
+            .flat_map(|n| n.neighbors.iter().copied())
     }
 
     /// Validates the consistency of the graph.
@@ -649,12 +885,27 @@ where
             .iter()
             .all(|(_, e)| self.nodes.contains(e.from) && self.nodes.contains(e.to));
 
-        let neighbors_valid = self
-            .nodes
-            .iter()
-            .all(|(_, n)| n.neighbors.iter().all(|&(id, _)| self.nodes.contains(id)));
+        let neighbors_valid = self.nodes.iter().all(|(_, n)| {
+            n.neighbors
+                .iter()
+                .all(|&(id, eid, _)| self.nodes.contains(id) && self.edges.contains(eid))
+        });
 
-        edges_valid && neighbors_valid
+        // Every indexed edge ID must still resolve, and every edge must be indexed under
+        // its own normalized endpoint pair.
+        let index_valid = self.edge_index.iter().all(|(&(a, b), ids)| {
+            ids.iter().all(|&id| {
+                self.edges
+                    .get(id)
+                    .is_some_and(|e| (e.from, e.to) == (a, b))
+            })
+        }) && self.edges.iter().all(|(id, e)| {
+            self.edge_index
+                .get(&(e.from, e.to))
+                .is_some_and(|ids| ids.contains(&id))
+        });
+
+        edges_valid && neighbors_valid && index_valid
     }
 
     /// Returns an iterator over all nodes in the graph.
@@ -822,11 +1073,75 @@ mod tests {
             .unwrap();
         assert_eq!(graph.get_edge_attribute(a, b, "lane"), Some(&"fast".into()));
 
-        graph.remove_edge(b, a).unwrap();
+        assert_eq!(graph.remove_edges_between(b, a).unwrap(), 2);
         assert_eq!(graph.get_all_edges().len(), 0);
         assert!(matches!(
-            graph.remove_edge(a, b),
+            graph.remove_edges_between(a, b),
             Err(GraphError::EdgeNotFound { .. })
         ));
+    }
+
+    #[test]
+    fn test_remove_edge_by_id_keeps_parallel_edges() {
+        // Removing one edge of a parallel pair must leave the other one addressable, and
+        // must not strip the surviving edge from either adjacency list.
+        let mut graph = Graph::<u32, &str, &str>::new(false);
+        let a = graph.add_node("A");
+        let b = graph.add_node("B");
+        let rail = graph.add_edge(a, b, 1, "rail").unwrap();
+        let road = graph.add_edge(b, a, 2, "road").unwrap();
+
+        graph.remove_edge_by_id(rail).unwrap();
+
+        assert_eq!(graph.edges_between(a, b), vec![road]);
+        assert_eq!(graph.get_neighbors(a), vec![(b, 2)]);
+        assert_eq!(graph.get_neighbors(b), vec![(a, 2)]);
+        assert!(graph.validate_graph());
+        assert!(matches!(
+            graph.remove_edge_by_id(rail),
+            Err(GraphError::InvalidEdgeId(_))
+        ));
+    }
+
+    #[test]
+    fn test_per_edge_attributes_are_independent() {
+        let mut graph = Graph::<u32, &str, &str>::new(false);
+        let a = graph.add_node("A");
+        let b = graph.add_node("B");
+        let rail = graph.add_edge(a, b, 1, "rail").unwrap();
+        let road = graph.add_edge(a, b, 2, "road").unwrap();
+
+        graph
+            .set_edge_attribute_by_id(rail, "mode".into(), "train".into())
+            .unwrap();
+
+        assert_eq!(
+            graph.get_edge_attribute_by_id(rail, "mode"),
+            Some(&"train".into())
+        );
+        assert_eq!(graph.get_edge_attribute_by_id(road, "mode"), None);
+        // The pair-scoped setter still reaches every parallel edge.
+        graph
+            .set_edge_attribute(a, b, "mode".into(), "any".into())
+            .unwrap();
+        assert_eq!(
+            graph.get_edge_attribute_by_id(road, "mode"),
+            Some(&"any".into())
+        );
+    }
+
+    #[test]
+    fn test_remove_node_leaves_index_consistent() {
+        let mut graph = Graph::<u32, &str, ()>::new(false);
+        let a = graph.add_node("A");
+        let b = graph.add_node("B");
+        graph.add_edge(a, b, 1, ()).unwrap();
+        graph.add_edge(a, b, 2, ()).unwrap();
+
+        assert!(graph.remove_node(b).unwrap());
+
+        assert!(graph.edges_between(a, b).is_empty());
+        assert!(graph.get_neighbors(a).is_empty());
+        assert!(graph.validate_graph());
     }
 }

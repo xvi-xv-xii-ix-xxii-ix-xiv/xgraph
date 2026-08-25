@@ -158,7 +158,7 @@ where
                 let v_idx = index_of[&v];
                 stack.push(v);
                 let neighbors = self.nodes.get(v).ok_or(CentralityError::InvalidNode(v))?;
-                for &(w, _) in &neighbors.neighbors {
+                for &(w, _, _) in &neighbors.neighbors {
                     let w_idx = *index_of.get(&w).ok_or(CentralityError::InvalidNode(w))?;
                     if dist[w_idx].is_none() {
                         dist[w_idx] = Some(
@@ -215,7 +215,7 @@ where
 
             while let Some(v) = queue.pop_front() {
                 let neighbors = self.nodes.get(v).ok_or(CentralityError::InvalidNode(v))?;
-                for &(w, _) in &neighbors.neighbors {
+                for &(w, _, _) in &neighbors.neighbors {
                     if !dist.contains_key(&w) {
                         // Fixed: Specify i32 type for checked_add
                         let new_dist = dist[&v]

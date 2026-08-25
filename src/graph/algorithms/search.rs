@@ -289,7 +289,7 @@ where
                 return Ok(Some(path));
             }
 
-            for &(neighbor, _) in &self.nodes[current].neighbors {
+            for &(neighbor, _, _) in &self.nodes[current].neighbors {
                 if !visited.contains(&neighbor) {
                     if !self.nodes.contains(neighbor) {
                         return Err(SearchError::InvalidNode(neighbor));
@@ -322,7 +322,7 @@ where
 
         visited.insert(current);
 
-        for &(neighbor, _) in &self.nodes[current].neighbors {
+        for &(neighbor, _, _) in &self.nodes[current].neighbors {
             if !visited.contains(&neighbor) {
                 if !self.nodes.contains(neighbor) {
                     return Err(SearchError::InvalidNode(neighbor));
@@ -388,7 +388,7 @@ where
         recursion_stack.insert(node);
 
         if let Some(neighbors) = self.nodes.get(node).map(|n| &n.neighbors) {
-            for &(neighbor, _) in neighbors {
+            for &(neighbor, _, _) in neighbors {
                 if !self.nodes.contains(neighbor) {
                     return Err(SearchError::InvalidNode(neighbor));
                 }
@@ -419,7 +419,7 @@ where
         visited.insert(node);
 
         if let Some(neighbors) = self.nodes.get(node).map(|n| &n.neighbors) {
-            for &(neighbor, _) in neighbors {
+            for &(neighbor, _, _) in neighbors {
                 if Some(neighbor) == parent {
                     continue;
                 }

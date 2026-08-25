@@ -5,6 +5,14 @@ use std::collections::HashMap;
 /// This is an unsigned integer type (`usize`) to ensure non-negative indexing.
 pub type NodeId = usize;
 
+/// A type alias for edge IDs, used to address a single edge in the graph's edge storage.
+///
+/// Storing the edge ID alongside each neighbour entry lets the graph distinguish
+/// parallel edges between the same pair of nodes, which is required both for removing
+/// one specific edge and for algorithms (such as bridge detection) whose answer depends
+/// on edge multiplicity.
+pub type EdgeId = usize;
+
 /// Error type for node-related operations.
 ///
 /// This enum can be extended in the future if operations that might fail are added.
@@ -35,7 +43,9 @@ impl std::error::Error for NodeError {}
 ///
 /// # Fields
 /// - `data`: The data associated with the node.
-/// - `neighbors`: A list of neighboring nodes, represented as tuples of `(NodeId, W)`.
+/// - `neighbors`: A list of neighboring nodes, represented as tuples of `(NodeId, EdgeId, W)`.
+///   One entry is stored per incident edge, so parallel edges to the same neighbour appear
+///   as separate entries distinguished by their edge ID.
 /// - `attributes`: A collection of additional attributes for the node, stored as key-value pairs.
 ///
 /// # Examples
@@ -53,8 +63,8 @@ pub struct Node<W, N> {
     /// The data associated with the node.
     pub data: N,
 
-    /// The list of neighbors, represented as a tuple of node ID and weight.
-    pub neighbors: Vec<(NodeId, W)>,
+    /// The list of neighbors, one entry per incident edge, as `(neighbour ID, edge ID, weight)`.
+    pub neighbors: Vec<(NodeId, EdgeId, W)>,
 
     /// A collection of additional attributes for the node, represented as key-value pairs.
     pub attributes: HashMap<String, String>,
@@ -113,21 +123,56 @@ impl<W, N> Node<W, N> {
         }
     }
 
-    /// Adds a neighbor to the node with the specified ID and weight.
+    /// Adds a neighbor to the node for one specific incident edge.
+    ///
+    /// A separate entry is pushed for every edge, so calling this twice with the same
+    /// `neighbor_id` but different `edge_id`s records a pair of parallel edges.
     ///
     /// # Arguments
     /// - `neighbor_id`: The ID of the neighboring node.
+    /// - `edge_id`: The ID of the edge connecting the two nodes.
     /// - `weight`: The weight of the edge to the neighbor.
     ///
     /// # Examples
     /// ```rust
     /// use xgraph::graph::node::Node;
     /// let mut node = Node::<i32, &str>::new("A");
-    /// node.add_neighbor(1, 10);
-    /// assert_eq!(node.neighbors, vec![(1, 10)]);
+    /// node.add_neighbor(1, 0, 10);
+    /// assert_eq!(node.neighbors, vec![(1, 0, 10)]);
     /// ```
-    pub fn add_neighbor(&mut self, neighbor_id: NodeId, weight: W) {
-        self.neighbors.push((neighbor_id, weight));
+    pub fn add_neighbor(&mut self, neighbor_id: NodeId, edge_id: EdgeId, weight: W) {
+        self.neighbors.push((neighbor_id, edge_id, weight));
+    }
+
+    /// Returns the IDs of the neighbours of this node, without edge IDs or weights.
+    ///
+    /// A neighbour connected by several parallel edges is yielded once per edge; use a
+    /// set if distinct neighbours are needed.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use xgraph::graph::node::Node;
+    /// let mut node = Node::<i32, &str>::new("A");
+    /// node.add_neighbor(1, 0, 10);
+    /// node.add_neighbor(1, 1, 20);
+    /// assert_eq!(node.neighbor_ids().collect::<Vec<_>>(), vec![1, 1]);
+    /// ```
+    pub fn neighbor_ids(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.neighbors.iter().map(|&(id, _, _)| id)
+    }
+
+    /// Returns the degree of the node, counting parallel edges separately.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use xgraph::graph::node::Node;
+    /// let mut node = Node::<i32, &str>::new("A");
+    /// node.add_neighbor(1, 0, 10);
+    /// node.add_neighbor(1, 1, 20);
+    /// assert_eq!(node.degree(), 2);
+    /// ```
+    pub fn degree(&self) -> usize {
+        self.neighbors.len()
     }
 
     /// Gets an attribute value by key.
@@ -196,9 +241,11 @@ mod tests {
     #[test]
     fn test_add_neighbor() {
         let mut node = Node::<u32, i32>::new(1);
-        node.add_neighbor(2, 10);
-        node.add_neighbor(3, 20);
-        assert_eq!(node.neighbors, vec![(2, 10), (3, 20)]);
+        node.add_neighbor(2, 0, 10);
+        node.add_neighbor(3, 1, 20);
+        assert_eq!(node.neighbors, vec![(2, 0, 10), (3, 1, 20)]);
+        assert_eq!(node.degree(), 2);
+        assert_eq!(node.neighbor_ids().collect::<Vec<_>>(), vec![2, 3]);
     }
 
     #[test]

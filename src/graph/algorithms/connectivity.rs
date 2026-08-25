@@ -200,7 +200,7 @@ where
                     let mut neighbors = node_data
                         .neighbors
                         .iter()
-                        .map(|(n, _)| *n)
+                        .map(|&(n, _, _)| n)
                         .collect::<Vec<_>>();
 
                     if let Some(preds) = predecessors.get(&current) {
@@ -290,7 +290,7 @@ where
             .ok_or(ConnectivityError::InvalidNode(node))?
             .neighbors
             .iter();
-        for (neighbor, _) in neighbors {
+        for (neighbor, _, _) in neighbors {
             if !visited.contains(neighbor) {
                 self.dfs_order(*neighbor, visited, order)?;
             }
@@ -314,7 +314,7 @@ where
             .ok_or(ConnectivityError::InvalidNode(node))?
             .neighbors
             .iter();
-        for (neighbor, _) in neighbors {
+        for (neighbor, _, _) in neighbors {
             if !visited.contains(neighbor) {
                 self.dfs_collect(*neighbor, visited, component)?;
             }

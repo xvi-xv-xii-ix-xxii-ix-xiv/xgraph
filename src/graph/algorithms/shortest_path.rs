@@ -185,7 +185,7 @@ where
             }
 
             // Update the distance for each neighboring node
-            for &(neighbor, weight) in &self.nodes[node].neighbors {
+            for &(neighbor, _, weight) in &self.nodes[node].neighbors {
                 if !self.nodes.contains(neighbor) {
                     return Err(ShortestPathError::InvalidNeighborNode(neighbor));
                 }

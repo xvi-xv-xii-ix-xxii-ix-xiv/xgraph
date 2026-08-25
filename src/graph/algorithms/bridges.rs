@@ -194,7 +194,7 @@ where
         // Check if node exists and get its neighbors
         let neighbors = self.nodes.get(node).ok_or(BridgeError::InvalidNode(node))?;
 
-        for &(neighbor, _) in &neighbors.neighbors {
+        for &(neighbor, _, _) in &neighbors.neighbors {
             if !context.visited.contains(&neighbor) {
                 context.parent.insert(neighbor, node);
                 self.bridge_dfs(neighbor, context)?;
