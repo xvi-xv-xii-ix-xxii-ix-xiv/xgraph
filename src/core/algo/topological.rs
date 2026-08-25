@@ -55,7 +55,7 @@ pub trait TopologicalSort: GraphView {
         // keeps the "lowest identifier first" rule obvious.
         let mut ready: Vec<NodeId> = incoming
             .iter()
-            .filter(|(_, &count)| count == 0)
+            .filter(|&(_, &count)| count == 0)
             .map(|(&node, _)| node)
             .collect();
         ready.sort_unstable();

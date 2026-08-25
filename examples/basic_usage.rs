@@ -33,6 +33,7 @@
 //! ```
 
 use std::collections::HashMap;
+use xgraph::Graph;
 use xgraph::core::Bridges;
 use xgraph::core::Centrality;
 use xgraph::core::Connectivity;
@@ -40,9 +41,8 @@ use xgraph::core::DominatingSet;
 use xgraph::core::NodeId;
 use xgraph::core::Traversal;
 use xgraph::core::{CommunityConfig, CommunityDetection};
-use xgraph::graph::conversion::GraphConversion;
 use xgraph::graph::CsvIO;
-use xgraph::Graph;
+use xgraph::graph::conversion::GraphConversion;
 
 /// Type alias for edge weights used throughout the graph analysis.
 ///

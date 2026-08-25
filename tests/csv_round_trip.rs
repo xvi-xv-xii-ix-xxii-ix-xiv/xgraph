@@ -9,8 +9,8 @@
 use std::collections::HashMap;
 use tempfile::TempDir;
 use xgraph::core::GraphView;
-use xgraph::graph::io::csv_io::CsvIO;
 use xgraph::graph::Graph;
+use xgraph::graph::io::csv_io::CsvIO;
 
 /// Paths for a nodes/edges pair inside a fresh temporary directory.
 fn paths(dir: &TempDir) -> (String, String) {

@@ -3,7 +3,7 @@
 //! The write model scatters each node's neighbours across the heap; the read model lays
 //! them out contiguously. This measures whether that is worth the build pass.
 
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use criterion::{Criterion, black_box, criterion_group, criterion_main};
 use xgraph::core::{Connectivity, CsrView, EdgeFiltered, GraphView, ShortestPath, Traversal};
 use xgraph::graph::Graph;
 

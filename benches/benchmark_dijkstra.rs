@@ -1,4 +1,4 @@
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use criterion::{Criterion, black_box, criterion_group, criterion_main};
 use xgraph::core::NodeId;
 use xgraph::core::ShortestPath;
 use xgraph::graph::graph::Graph;

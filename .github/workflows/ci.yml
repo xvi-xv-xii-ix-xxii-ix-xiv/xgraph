@@ -66,32 +66,17 @@ jobs:
         run: cargo test ${{ matrix.features }}
 
   msrv:
-    name: MSRV
+    name: MSRV (1.85)
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # The declared MSRV covers the crate as published by default, plus every optional
-          # feature whose dependencies build on it.
-          - rust: "1.75.0"
-            features: "--no-default-features --features graph,hgraph,community,serde"
-          # `parallel` pulls in rayon, which requires a newer compiler than this crate does.
-          # An optional feature is allowed to ask for more, as long as it is stated; raising
-          # the whole crate's minimum for a feature most users never enable would not be.
-          - rust: "1.80.0"
-            features: "--all-features"
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ matrix.rust }}
+      - uses: dtolnay/rust-toolchain@1.85.0
       - uses: Swatinem/rust-cache@v2
       # The library itself is what carries the promise. Dev-dependencies are not part of the
       # published crate and raise their own minimums over time, so checking them here would
       # fail the job for reasons no user could ever hit.
-      - name: Check the library on ${{ matrix.rust }}
-        run: cargo check --lib ${{ matrix.features }}
+      - name: Check the library
+        run: cargo check --lib --all-features
 
   lint:
     name: Lint

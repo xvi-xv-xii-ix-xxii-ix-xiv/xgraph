@@ -12,7 +12,7 @@
 [![Crates.io](https://img.shields.io/crates/v/xgraph.svg)](https://crates.io/crates/xgraph)
 [![Docs.rs](https://docs.rs/xgraph/badge.svg)](https://docs.rs/xgraph)
 [![CI](https://github.com/xvi-xv-xii-ix-xxii-ix-xiv/xgraph/actions/workflows/ci.yml/badge.svg)](https://github.com/xvi-xv-xii-ix-xxii-ix-xiv/xgraph/actions/workflows/ci.yml)
-![MSRV](https://img.shields.io/badge/MSRV-1.75-orange)
+![MSRV](https://img.shields.io/badge/MSRV-1.85-orange)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 # xgraph
@@ -558,7 +558,7 @@ records each of them and what was actually wrong.
 | `hgraph` | yes | `HeterogeneousGraph`, the multigraph type |
 | `community` | yes | Leiden community detection; the only algorithm with a dependency of its own (`rand`) |
 | `serde` | no | `Serialize` / `Deserialize` for both graph types and their identifiers |
-| `parallel` | no | `par_betweenness_centrality` and `par_closeness_centrality`, backed by `rayon`. Needs Rust 1.80 |
+| `parallel` | no | `par_betweenness_centrality` and `par_closeness_centrality`, backed by `rayon` |
 
 The parallel measures are offered as separate methods rather than as a switch on the existing
 ones. Cargo unifies features across a dependency graph, so a feature that changed an existing
@@ -568,9 +568,9 @@ method's bounds could break an unrelated crate that happens to share the build.
 
 ## Compatibility and versioning
 
-- **Minimum supported Rust version: 1.75**, verified in CI against a real 1.75 compiler.
-  Raising it is a breaking change. The optional `parallel` feature needs 1.80, because
-  `rayon` does; every other feature builds on 1.75.
+- **Rust edition 2024**, and therefore a **minimum supported Rust version of 1.85**,
+  verified in CI against a real 1.85 compiler. Raising it again would be a breaking change.
+  No feature carries a higher minimum of its own.
 - **Semantic versioning.** Enabling a feature never removes or changes an existing API.
 - **Upgrading from 2.x:** see [CHANGELOG.md](CHANGELOG.md). The per-graph algorithm traits
   from 2.x remain as deprecated shims that delegate to the shared implementations, so

@@ -678,9 +678,11 @@ mod tests {
         assert!(graph.closeness_centrality().unwrap().is_empty());
         assert!(graph.eigenvector_centrality(100, 1e-6).unwrap().is_empty());
         assert!(graph.pagerank(0.85, 100, 1e-6).unwrap().is_empty());
-        assert!(graph
-            .katz_centrality(0.1, 1.0, 100, 1e-6)
-            .unwrap()
-            .is_empty());
+        assert!(
+            graph
+                .katz_centrality(0.1, 1.0, 100, 1e-6)
+                .unwrap()
+                .is_empty()
+        );
     }
 }

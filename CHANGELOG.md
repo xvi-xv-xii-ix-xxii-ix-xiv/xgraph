@@ -51,6 +51,11 @@ Crashes and resource use:
 
 ### Changed
 
+- **Rust edition 2024, and a minimum supported Rust version of 1.85.** The edition sets the
+  floor; 1.85 is also comfortably above what every dependency asks for, so no feature
+  carries a higher minimum of its own. Edition 2024's stricter pattern rules caught three
+  places where an explicit `&` sat inside an already-borrowing pattern, which read as
+  dereferencing something it did not.
 - **Node and edge identifiers are distinct types carrying a generation.** One can no longer
   be passed where the other is expected, and one held across a removal fails to resolve
   rather than silently naming whatever took the slot.

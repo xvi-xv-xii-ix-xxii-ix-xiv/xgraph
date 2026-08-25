@@ -92,13 +92,13 @@ pub use error::{Error, Result};
 pub use graph::leiden_clustering;
 #[cfg(feature = "graph")]
 pub use graph::{
-    bridges, centrality, connectivity, search, shortest_path, wiedemann_ford, Edge, Graph, Node,
+    Edge, Graph, Node, bridges, centrality, connectivity, search, shortest_path, wiedemann_ford,
 };
 
 #[cfg(all(feature = "hgraph", feature = "community"))]
 pub use hgraph::h_leiden_clustering;
 #[cfg(feature = "hgraph")]
 pub use hgraph::{
-    h_bridges, h_centrality, h_connectivity, h_search, h_shortest_path, h_wiedemann_ford, HEdge,
-    HGraphError, HNode, HeterogeneousGraph,
+    HEdge, HGraphError, HNode, HeterogeneousGraph, h_bridges, h_centrality, h_connectivity,
+    h_search, h_shortest_path, h_wiedemann_ford,
 };

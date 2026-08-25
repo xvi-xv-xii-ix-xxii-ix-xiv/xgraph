@@ -26,8 +26,8 @@
 //! let closeness = graph.closeness_centrality().unwrap();
 //! ```
 
-use crate::core::view::NodeId;
 use crate::core::CentralityError as CoreCentralityError;
+use crate::core::view::NodeId;
 use crate::graph::graph::Graph;
 use std::collections::HashMap;
 use std::fmt::Debug;

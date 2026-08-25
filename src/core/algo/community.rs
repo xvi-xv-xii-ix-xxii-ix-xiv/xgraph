@@ -588,7 +588,7 @@ impl LeidenState {
         let mut nodes: Vec<usize> = self
             .node_to_community
             .iter()
-            .filter(|(_, &c)| c == comm)
+            .filter(|&(_, &c)| c == comm)
             .map(|(&n, _)| n)
             .collect();
         if self.config.deterministic {
@@ -744,7 +744,7 @@ impl LeidenState {
         let mut nodes: Vec<usize> = self
             .node_to_community
             .iter()
-            .filter(|(_, &c)| c == comm)
+            .filter(|&(_, &c)| c == comm)
             .map(|(&n, _)| n)
             .collect();
 

@@ -482,9 +482,11 @@ mod tests {
             .set_edge_attribute(edge_id, "type".to_string(), "road".to_string())
             .unwrap();
 
-        assert!(graph
-            .save_to_csv("test_nodes_basic.csv", "test_edges_basic.csv")
-            .is_ok());
+        assert!(
+            graph
+                .save_to_csv("test_nodes_basic.csv", "test_edges_basic.csv")
+                .is_ok()
+        );
         let loaded_graph = HeterogeneousGraph::<u32, TestNode, TestEdge>::load_from_csv(
             "test_nodes_basic.csv",
             "test_edges_basic.csv",
@@ -532,9 +534,11 @@ mod tests {
             .set_edge_attribute(edge2, "strength".to_string(), "weak".to_string())
             .unwrap();
 
-        assert!(graph
-            .save_to_csv("test_nodes_multi.csv", "test_edges_multi.csv")
-            .is_ok());
+        assert!(
+            graph
+                .save_to_csv("test_nodes_multi.csv", "test_edges_multi.csv")
+                .is_ok()
+        );
         let loaded_graph = HeterogeneousGraph::<f64, TestNode, TestEdge>::load_from_csv(
             "test_nodes_multi.csv",
             "test_edges_multi.csv",

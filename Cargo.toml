@@ -1,11 +1,11 @@
 [package]
 name = "xgraph"
 version = "3.0.0"
-edition = "2021"
-# Verified in CI against a real 1.75 compiler. The `parallel` feature needs 1.80, because
-# rayon does; an optional feature may ask for more as long as it is stated, but raising the
-# whole crate's minimum for a feature most users never enable would not be reasonable.
-rust-version = "1.75"
+edition = "2024"
+# Set by the edition: 2024 requires 1.85. Verified in CI against a real 1.85 compiler, and
+# comfortably above what every dependency asks for, so no feature carries a higher minimum
+# of its own.
+rust-version = "1.85"
 authors = ["xvi-xv-xii-ix-xxii-ix-xiv <xvi.xv.xii.ix.xxii.ix.xiv@gmail.com>"]
 description = "Graph algorithms for Rust: shortest paths, centrality, connectivity, spanning trees and community detection, over directed, undirected and heterogeneous multigraphs"
 license = "MIT"
@@ -63,7 +63,6 @@ community = ["dep:rand"]
 serde = ["dep:serde", "slab/serde"]
 # Runs the measures whose per-source work is independent — betweenness and closeness — on
 # every core. The results are identical either way; only the wall time changes.
-# Requires Rust 1.80 rather than the crate's declared 1.75, because rayon does.
 parallel = ["dep:rayon"]
 
 [[bench]]
