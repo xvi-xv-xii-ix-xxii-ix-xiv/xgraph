@@ -57,3 +57,6 @@ COMMIT_MSG.txt
 *.log
 *.tmp
 .env
+
+# The release runbook is kept locally rather than published.
+/RELEASE.md
