@@ -68,8 +68,12 @@
 ///
 /// They had gone stale — referring to traits that no longer existed — precisely because
 /// nothing checked them. Now they cannot.
+///
+/// Checked only when the features the README describes are all present. The alternative
+/// would be a `#[cfg]` guard on each sample, which rustdoc hides but GitHub and crates.io
+/// render in full — and the README is read by people far more often than by rustdoc.
+#[cfg(all(doctest, feature = "graph", feature = "hgraph", feature = "community"))]
 #[doc = include_str!("../README.md")]
-#[cfg(doctest)]
 pub struct ReadmeSamples;
 
 pub mod core;

@@ -21,7 +21,7 @@ jobs:
     name: CSV loader
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@nightly
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@cargo-fuzz
@@ -32,7 +32,7 @@ jobs:
       # A crash is worth keeping: it is a reproducer for a bug that has not been fixed yet.
       - name: Upload any crashes
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: fuzz-artifacts
           path: fuzz/artifacts/

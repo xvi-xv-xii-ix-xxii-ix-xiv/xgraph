@@ -558,7 +558,7 @@ records each of them and what was actually wrong.
 | `hgraph` | yes | `HeterogeneousGraph`, the multigraph type |
 | `community` | yes | Leiden community detection; the only algorithm with a dependency of its own (`rand`) |
 | `serde` | no | `Serialize` / `Deserialize` for both graph types and their identifiers |
-| `parallel` | no | `par_betweenness_centrality` and `par_closeness_centrality`, backed by `rayon` |
+| `parallel` | no | `par_betweenness_centrality` and `par_closeness_centrality`, backed by `rayon`. Needs Rust 1.80 |
 
 The parallel measures are offered as separate methods rather than as a switch on the existing
 ones. Cargo unifies features across a dependency graph, so a feature that changed an existing
@@ -568,7 +568,9 @@ method's bounds could break an unrelated crate that happens to share the build.
 
 ## Compatibility and versioning
 
-- **Minimum supported Rust version: 1.75**, verified by CI. Raising it is a breaking change.
+- **Minimum supported Rust version: 1.75**, verified in CI against a real 1.75 compiler.
+  Raising it is a breaking change. The optional `parallel` feature needs 1.80, because
+  `rayon` does; every other feature builds on 1.75.
 - **Semantic versioning.** Enabling a feature never removes or changes an existing API.
 - **Upgrading from 2.x:** see [CHANGELOG.md](CHANGELOG.md). The per-graph algorithm traits
   from 2.x remain as deprecated shims that delegate to the shared implementations, so
