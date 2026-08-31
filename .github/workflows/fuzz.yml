@@ -30,9 +30,13 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-fuzz
+      # cargo-fuzz defaults to the target its own binary was built for, and the prebuilt
+      # binary is a musl one -- which the sanitizer cannot link against. Name the host
+      # target explicitly so it builds for the toolchain that is actually installed.
       - name: Fuzz
         run: |
-          cargo fuzz run csv_loader -- \
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          cargo fuzz run csv_loader --target "${host}" -- \
             -max_total_time=${{ github.event.inputs.duration || 300 }}
       # A crash is worth keeping: it is a reproducer for a bug that has not been fixed yet.
       - name: Upload any crashes
