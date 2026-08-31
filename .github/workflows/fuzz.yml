@@ -24,7 +24,12 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@nightly
       - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@cargo-fuzz
+      # Pinned to the action's version tag with the tool named explicitly: the
+      # `@cargo-fuzz` tag form leaves the tool input empty, and the action then warns
+      # and installs nothing, leaving `cargo fuzz` to fail with "no such command".
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
       - name: Fuzz
         run: |
           cargo fuzz run csv_loader -- \
@@ -36,3 +41,6 @@ jobs:
         with:
           name: fuzz-artifacts
           path: fuzz/artifacts/
+          # A failure before the fuzzer ever runs leaves nothing to upload; that is not
+          # itself worth a warning.
+          if-no-files-found: ignore
